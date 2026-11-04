@@ -1,0 +1,79 @@
+{
+  "fonte": "Base de dados UniLoja.rar -> SUPERSCE43.mdf",
+  "metodo": "inspeção física de nomes de objetos/índices; não equivale a consultar sys.tables/sys.columns",
+  "nivel_verificacao": "PRELIMINAR",
+  "nao_confirmados": [
+    "PKs",
+    "FKs",
+    "tipos SQL",
+    "cardinalidades",
+    "dicionário de colunas",
+    "existência de registros",
+    "modelagem de loja"
+  ],
+  "candidatos": [
+    {
+      "tabela": "CLIENTES",
+      "uso_sugerido": "Clientes",
+      "confianca_nome": "Alta",
+      "evidencia": "Referências diretas ao nome CLIENTES e índices de cliente no arquivo físico.",
+      "validar": "Validar PK, tipo de pessoa, CPF/CNPJ, relacionamento com OS."
+    },
+    {
+      "tabela": "PRODUTOS",
+      "uso_sugerido": "Peças/produtos",
+      "confianca_nome": "Alta",
+      "evidencia": "Referências a PRODUTOS e índices de produto.",
+      "validar": "Validar código, descrição, unidade, ativo, identificação de itens de serviço."
+    },
+    {
+      "tabela": "PRODLOJAS",
+      "uso_sugerido": "Estoque/preço por loja",
+      "confianca_nome": "Alta",
+      "evidencia": "Referências a PRODLOJAS e defaults de campos de preço/estoque.",
+      "validar": "Validar PK composta, CODLOJA, campo de estoque e vínculo com PRODUTOS."
+    },
+    {
+      "tabela": "SERVICOS",
+      "uso_sugerido": "Catálogo de serviços",
+      "confianca_nome": "Média",
+      "evidencia": "Nome SERVICOS aparece no catálogo físico.",
+      "validar": "Validar se representa mão de obra ou serviços fiscais."
+    },
+    {
+      "tabela": "ORDEMSERV",
+      "uso_sugerido": "Ordem de serviço legada",
+      "confianca_nome": "Alta",
+      "evidencia": "Referências a ORDEMSERV, índice CODCLIENTE e defaults STATUSOS, DTENTRADA.",
+      "validar": "Confirmar PK, numeração da OS, status, cliente, filial, totais."
+    },
+    {
+      "tabela": "ORDEMITEMPC",
+      "uso_sugerido": "Possíveis peças/itens da OS",
+      "confianca_nome": "Média",
+      "evidencia": "Referências a ORDEMITEMPC e defaults VALUNITARIO, QUANTIDADE.",
+      "validar": "Confirmar FK com ORDEMSERV e ligação com PRODUTOS."
+    },
+    {
+      "tabela": "OSPARC",
+      "uso_sugerido": "Possíveis parcelas da OS",
+      "confianca_nome": "Média",
+      "evidencia": "Referências a OSPARC e defaults VALOR, PERDESC.",
+      "validar": "Confirmar vínculo com ORDEMSERV e significado financeiro."
+    },
+    {
+      "tabela": "FUNCIONARIO",
+      "uso_sugerido": "Mecânicos/colaboradores",
+      "confianca_nome": "Média",
+      "evidencia": "Referências a FUNCIONARIO e índices.",
+      "validar": "Confirmar funcionário, usuário, técnico executor."
+    },
+    {
+      "tabela": "VEICULOS",
+      "uso_sugerido": "Possível cadastro veicular",
+      "confianca_nome": "Baixa",
+      "evidencia": "Nome VEICULOS aparece, mas também há tabelas de transporte (MDFE/DACTE).",
+      "validar": "Não vincular ao cadastro automotivo antes de validar finalidade."
+    }
+  ]
+}
