@@ -1,47 +1,37 @@
-# Plano de homologação segura — Etapa 15.1
+# GestãoOficinas Pro — Fotografias com Firebase Spark (Etapa 15.2)
 
-Status: branch de desenvolvimento, sem implantação de regras no Firebase de produção.
+## Decisão
+O usuário mantém plano gratuito **Firebase Spark** e GitHub Pages. Portanto, **Cloud Storage não é usado**.
+Fotos são comprimidas no navegador para JPEG com até 960 px no lado maior e documento de até 160 KiB de texto base64.
+Cada foto é salva separadamente em:
 
-## Segurança identificada
-
-1. A autenticação atual do aplicativo compara senha com o campo `users.senha` salvo no Firestore, sem Auth.
-2. A regra `firestore.rules` da versão principal permite acesso público.
-3. O módulo `firebase-db.js` sincroniza coleções completas por comparação e exclusão de IDs, podendo sobrescrever alterações concorrentes.
-4. A primeira implementação de fotos adiciona Firebase Auth específico para imagens. **Não significa que todo o aplicativo já esteja seguro.**
-
-**Não publique fotos reais ou dados de clientes em produção enquanto estas pendências existirem.**
-
-## Entregues nesta atualização
-
-- `firebase/firestore.secure-staging.rules`: modelo de regras isoladas por `oficinaId` e roles. Bloqueia leitura de `users` legados porque possuem senhas.
-- `scripts/atribuir-claims.mjs`: ferramenta administrativa para atribuir claims no Firebase Auth. Executar somente em ambiente confiável com credencial ADC, jamais no navegador.
-- `scripts/validar-estrutura.mjs`: verificação estática dos arquivos.
-- `styles.css`: galeria adaptável às telas desktop e celular.
-
-## Etapas obrigatórias antes de publicar o novo Firestore seguro
-
-1. Exportar backup verificável do Firestore e garantir ponto de restauração.
-2. Habilitar Firebase Authentication e criar contas, verificar emails e definir claims por UID.
-3. Remover senhas legadas de todos os documentos `users` e eliminar o login do MVP.
-4. Alterar o carregamento para autenticar **antes** de consultar Firestore; retirar seed automático em produção.
-5. Substituir sincronização de coleções inteiras por alterações pontuais, com transações ou proteção de revisão quando apropriado.
-6. Testar regras no Firebase Emulator e homologar diversos usuários/oficinas. O arquivo seguro bloqueia propositalmente a coleção `users` até essa migração.
-7. Configurar Firebase Cloud Storage e suas regras, testar upload, leitura e bloqueio entre oficinas e revisar CORS.
-8. Validar LGPD, retenção, exclusão de OS/fotos, limites no backend e custos.
-9. Somente depois liberar o PR e implantar. **Nunca implante estas regras isoladamente na aplicação atual.**
-
-## Execução das ferramentas
-
-Na cópia administrativa do repositório, com Node LTS e credenciais administrativas configuradas localmente:
-
-```bash
-npm install
-npm run check
-node scripts/atribuir-claims.mjs UID_DA_CONTA oficina_demo admin
+```
+oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId}
 ```
 
-O comando acima concede acesso real. Use apenas UID de usuário verificado e autorização do administrador da oficina. Não inclua credenciais ou arquivos de conta de serviço no Git.
+Os registros originais da OS são preservados. A galeria permite até 6 fotografias por OS, limite aplicado no cliente, e exige Firebase Auth com email verificado, claim `oficinaId` correspondente e perfil admin/gestor/tecnico. As regras em `firebase/firestore.secure-staging.rules` também restringem cada documento e tamanho, mas **a quantidade de 6 fotos não é garantida pelas regras** (concorrência, scripts externos): para garantia rígida de contagem seria preciso backend/transações com controles adicionais.
+
+## Atenção: plano gratuito não é ilimitado
+
+O Firestore Spark tem cotas de armazenamento e operações. A imagem comprimida ocupa mais espaço que JPEG original por causa do base64. Limites oficiais: https://firebase.google.com/docs/firestore/quotas e https://firebase.google.com/pricing.
+A solução é adequada a MVP/homologação de pequeno porte, **não substitui um serviço de armazenamento de objetos** para grandes volumes e fotografias em alta resolução.
+
+## Segurança / migração
+
+A aplicação original possui login interno e a regra atual `firestore.rules` pode permitir leitura e escrita públicas. A branch contém regras seguras de homologação separadas, **não implantadas no Firebase**. Não publicar fotografias reais enquanto a migração para Firebase Auth e a proteção completa do Firestore não estiver concluída.
+
+Passos:
+1. Backup verificável do Firestore, inclusive cadastros e OS.
+2. Provisionar usuários no Firebase Authentication e atribuir claims com a ferramenta em `scripts/atribuir-claims.mjs` (executar em ambiente administrativo seguro).
+3. Eliminar senhas legadas e substituir login interno por Firebase Auth na aplicação toda.
+4. Refatorar `firebase-db.js` para gravações por documento, evitando sobrescritas de coleções.
+5. Testar as regras no Firebase Emulator com contas de oficinas diferentes.
+6. Validar upload, visualização, remoção, persistência em outro dispositivo, uso de cota e operações.
+7. Só depois publicar as regras e mesclar a branch no GitHub Pages.
+8. Criar rotina auditável de exclusão das fotos quando uma OS for excluída e política de retenção/LGPD.
+
+Não existe um requisito de instalação de Python, SQLite ou SQL Server para esta funcionalidade.
 
 ## SENATRAN
 
-O conector segue desativado até credenciamento e disponibilização de especificação/credenciais do Serpro. Nunca colocar token, certificado ou segredo no cliente GitHub Pages.
+O adaptador de consultas oficiais continua desativado por falta de autorização/credenciais do Serpro. Placa/chassi/Renavam podem ser cadastrados manualmente com validação básica.
