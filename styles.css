@@ -642,3 +642,11 @@ tr:hover td{background:#fbfdff}
   .vehicle-preview-pro{grid-template-columns:1fr}
   .vehicle-preview-info{grid-template-columns:1fr}
 }
+
+/* Vistoria fotográfica responsiva — Etapa 15.5 */
+.os-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:14px;margin-top:14px}
+.os-photo-card{border:1px solid #dbe7f4;background:#fff;border-radius:14px;padding:10px;display:grid;gap:8px;min-width:0}
+.os-photo-card img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:10px}
+.os-photo-card small{font-size:12px;color:#475569;overflow-wrap:anywhere}
+.os-photo-card button{justify-self:start}
+@media(max-width:760px){.os-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.os-photo-card{padding:7px}.os-photo-card img{aspect-ratio:3/4}#mini-fotos input[type=file]{width:100%;max-width:100%}}
