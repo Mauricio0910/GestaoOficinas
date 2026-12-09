@@ -1,0 +1,70 @@
+# GestãoOficinas Pro — Cadastro de usuários sem Console (Firebase Spark)
+
+## Situação
+
+Implementação preparada na branch `feature/cadastro-usuarios-firebase-20261209`. NÃO publique a branch antes da mudança coordenada das regras e homologação.
+
+O administrador poderá informar **nome, e-mail/login e perfil**, clicar em **Criar login e gerar senha**, copiar uma senha aleatória inicial e orientar o funcionário a verificar o e-mail. Não há instalação no Windows 7, nem Cloud Functions pagas.
+
+### Funcionamento técnico
+
+- `usuarios-firebase.js` abre uma segunda instância temporária do Firebase Authentication apenas durante a criação de conta. A sessão do administrador não é substituída.
+- `createUserWithEmailAndPassword` cria a conta no mesmo projeto do Firebase.
+- Um documento **sem senha** é gravado em `oficinas/oficina_demo/membros/{UID_DO_FUNCIONARIO}`.
+- A senha inicial é mostrada apenas uma vez e não é armazenada no Firestore nem em logs. Envie-a em canal privado. A alteração posterior deve ser feita pelo usuário com a recuperação de senha do Firebase.
+- E-mail de verificação é enviado pelo Firebase. Se houver falha, informe ao funcionário e execute recuperação/verificação antes de autorizar uso.
+- Administrador pode bloquear/reativar o acesso mudando `ativo` na associação. Isso **não exclui** a conta Firebase Authentication, apenas bloqueia o uso dos dados com regras do Firestore.
+- Ninguém além do proprietário do projeto poderá criar outro ADMIN por este fluxo. Os novos perfis são GESTOR, ATENDENTE, MECANICO e FINANCEIRO.
+
+## Preparação uma única vez — sem Cloud Shell
+
+### 1. Backup
+Faça backup dos dados da oficina e confira que o login do UID atual funciona. A coleção legada `users` pode conter senhas em texto claro e deve ser migrada/depois eliminada em processo separado.
+
+### 2. Criar o vínculo do administrador
+Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/data
+
+1. Abra `oficinas` → `oficina_demo`.
+2. Crie a subcoleção **membros**.
+3. Crie um documento usando **exatamente o UID do seu usuário atual** como identificador, não um ID automático.
+4. Adicione estes campos:
+   - `nome` (string): Nome do administrador
+   - `email` (string): E-mail usado no Authentication
+   - `perfil` (string): **ADMIN**
+   - `ativo` (boolean): **true**
+   - `criadoEm` (string): por exemplo `2026-12-09T15:00:00.000Z`
+   - `criadoPor` (string): o mesmo UID
+5. Salve e confirme que o documento aparece em `oficinas/oficina_demo/membros/SEU_UID`.
+
+### 3. Publicar regras completas e restritivas
+Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/rules substitua **todo** o conteúdo pela versão de `firebase/firestore.membros-staging.rules`, **substituindo antes** `COLE_AQUI_UID_ADMIN_ATUAL` pelo seu UID. Não acrescente as novas regras às antigas: a regra recursiva antiga permitia/permite acesso por UID apenas e as permissões são agregadas (OR).
+
+**Não use as regras até a branch e o banco estarem prontos**, pois a versão antiga ainda usa a coleção legada. Teste a leitura e a escrita com o simulador de regras ou Firebase Emulator antes da mudança.
+
+### 4. Publicar o código
+Somente após testar regras e login, integrar o PR na `main`. A aba `Usuários` passa a administrar os membros. Teste primeiro com uma conta secundária sua de e-mail verificado, criada pelo formulário, antes de cadastrar funcionários reais.
+
+## Atenção aos limites de segurança
+
+O SDK Web do Firebase Auth permite cadastro de contas via `createUserWithEmailAndPassword` sem intervenção do Admin SDK. Isso significa que **qualquer pessoa com a configuração pública do Firebase pode tentar criar uma conta no Authentication** se a criação por senha estiver habilitada. O que impede acesso a dados é a regra do Firestore: sem documento de vínculo ativo criado por administrador, nenhuma consulta à oficina é permitida.
+
+Se seu negócio exigir impedir a criação das próprias contas no Firebase Authentication ou excluir/suspender contas no nível do provedor, precisará de um backend com Admin SDK protegido; essa ação não pode ser implementada com segurança só no GitHub Pages.
+
+Os módulos operacionais podem precisar de ajustes adicionais para as restrições por perfil (por exemplo, FINANCEIRO fica com acesso somente leitura nesta política de teste). **Não confunda criar a conta com homologar permissões de todos os módulos.**
+
+O mecanismo de salvar registros do app foi alterado nesta branch para gravar somente documentos que mudaram; excluídos continuam precisando de operação explícita e ainda existem riscos de concorrência em alterações simultâneas. Valide em homologação.
+
+## Validação mínima obrigatória
+
+1. Administrador loga com o UID correto e vê a lista da nova aba Usuários.
+2. Cadastro gera conta de funcionário no Authentication **e** documento `membros/{uid}`.
+3. O administrador permanece logado após criar a conta.
+4. Funcionário verifica o e-mail e consegue logar.
+5. Funcionário não vê a aba de gestão de usuários.
+6. Funcionário sem vínculo, bloqueado ou com outra oficina não lê clientes, OS ou fotografias.
+7. ADMIN consegue bloquear/reativar funcionário imediatamente por regras.
+8. O envio e a exclusão de fotos continuam funcionando para perfis operacionais autorizados.
+9. Cliente de outra oficina e conta não autenticada recebem `permission-denied`.
+10. A coleção `users` legada não é lida por funcionários e não é regravada automaticamente.
+
+**Se o Auth criar a conta mas falhar ao gravar o vínculo**, NÃO tente recadastrar com o mesmo e-mail. O sistema exibirá o UID para recuperação manual, pois apagar conta Authentication exige Admin SDK.
