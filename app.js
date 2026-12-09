@@ -4,6 +4,8 @@
    Sem integração SENATRAN nesta versão. Estrutura preparada para API futura. */
 
 import { firebaseStore } from './firebase-db.js';
+import { mountFotosOS } from './fotos-os.js';
+import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 import { loginFirebase, restoreFirebase, logoutFirebase } from './auth-firebase.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
@@ -1229,6 +1231,7 @@ function openOsDetails(os) {
       <button class="btn small primary" data-mini="resumo">Resumo</button>
       <button class="btn small" data-mini="itens">Serviços/Peças</button>
       <button class="btn small" data-mini="checklist">Inspeção técnica</button>
+      <button class="btn small" data-mini="fotos">Fotos e vistoria</button>
       <button class="btn small" data-mini="assinatura">Assinatura</button>
       <button class="btn small" data-mini="garantia">Garantia</button>
     </div>
@@ -1297,6 +1300,8 @@ function openOsDetails(os) {
       ${renderChecklistHtml(os)}
     </div>
 
+    <div id="mini-fotos" class="mini-tab"><p class="hint">Selecione a aba para consultar o registro fotográfico.</p></div>
+
     <div id="mini-assinatura" class="mini-tab">
       <article class="card">
         <h3>Assinatura digital do cliente</h3>
@@ -1325,6 +1330,7 @@ function openOsDetails(os) {
       $$('.mini-tab').forEach(t => t.classList.remove('active'));
       $(`#mini-${btn.dataset.mini}`).classList.add('active');
       if (btn.dataset.mini === 'assinatura') initSignaturePad(os);
+      if (btn.dataset.mini === 'fotos') mountFotosOS(os.id, $('#mini-fotos'));
     }));
     $('#btnEditarOs').addEventListener('click', () => openOsForm(os));
     $('#btnStatusOs').addEventListener('click', () => openStatusForm(os));
@@ -2425,6 +2431,11 @@ function openVeiculoForm(v = null, prefill = null) {
         kmAtual: Number(fd.get('kmAtual') || 0),
         origemDados: cat ? 'CATALOGO_LOCAL' : 'MANUAL'
       };
+      const identificacao = validarIdentificacaoVeicular(obj);
+      if (identificacao.erros.length) return toast(identificacao.erros.join(' | '));
+      obj.placa = identificacao.placa;
+      obj.chassi = identificacao.chassi;
+      obj.renavam = identificacao.renavam;
       if (v) {
         const before = JSON.parse(JSON.stringify(v));
         Object.assign(v, obj);
