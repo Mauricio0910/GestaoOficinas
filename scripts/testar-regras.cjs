@@ -1,0 +1,51 @@
+const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
+const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc}=require('firebase/firestore');
+const fs=require('node:fs');
+(async()=>{
+  const env=await initializeTestEnvironment({
+    projectId:'demo-gestaooficinas',
+    firestore:{host:'127.0.0.1',port:8080,rules:fs.readFileSync('firebase/firestore.membros-staging.rules','utf8')}
+  });
+  const root='oficinas/oficina_demo';
+  try{
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      for(const [uid,perfil,ativo] of [['uid-admin','ADMIN',true],['uid-tech','MECANICO',true],['uid-bloqueado','ATENDENTE',false]]){
+        await setDoc(doc(db,root+'/membros/'+uid),{nome:uid,email:uid+'@exemplo.com',perfil,ativo,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'});
+      }
+      await setDoc(doc(db,root+'/meta/config'),{nomeFantasia:'Oficina'});
+      await setDoc(doc(db,root+'/clientes/cliente-1'),{id:'cliente-1',nome:'Teste'});
+      await setDoc(doc(db,root+'/users/legacy'),{id:'legacy',senha:'senha-privada'});
+    });
+    const admin=env.authenticatedContext('uid-admin',{email_verified:false}).firestore();
+    const tech=env.authenticatedContext('uid-tech',{email_verified:true}).firestore();
+    const techUnverified=env.authenticatedContext('uid-tech',{email_verified:false}).firestore();
+    const rogue=env.authenticatedContext('uid-estranho',{email_verified:true}).firestore();
+    const blocked=env.authenticatedContext('uid-bloqueado',{email_verified:true}).firestore();
+    const anon=env.unauthenticatedContext().firestore();
+    await assertSucceeds(getDoc(doc(admin,root+'/meta/config')));
+    await assertSucceeds(getDocs(collection(admin,root+'/membros')));
+    await assertSucceeds(getDoc(doc(admin,root+'/users/legacy')));
+    await assertSucceeds(getDoc(doc(tech,root+'/clientes/cliente-1')));
+    await assertSucceeds(getDoc(doc(tech,root+'/membros/uid-tech')));
+    await assertFails(getDoc(doc(tech,root+'/users/legacy')));
+    await assertFails(getDocs(collection(tech,root+'/membros')));
+    await assertFails(getDoc(doc(rogue,root+'/clientes/cliente-1')));
+    await assertFails(getDoc(doc(blocked,root+'/clientes/cliente-1')));
+    await assertFails(getDoc(doc(techUnverified,root+'/clientes/cliente-1')));
+    await assertFails(getDoc(doc(anon,root+'/clientes/cliente-1')));
+    await assertSucceeds(setDoc(doc(admin,root+'/membros/novo'),{nome:'Teste Novo',email:'novo@exemplo.com',perfil:'ATENDENTE',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'}));
+    await assertFails(setDoc(doc(admin,root+'/membros/admin2'),{nome:'Admin 2',email:'a@exemplo.com',perfil:'ADMIN',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'}));
+    await assertFails(setDoc(doc(tech,root+'/membros/invasor'),{nome:'Invasor',email:'invasor@exemplo.com',perfil:'GESTOR',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-tech'}));
+    await assertSucceeds(updateDoc(doc(admin,root+'/membros/novo'),{ativo:false}));
+    await assertFails(updateDoc(doc(tech,root+'/membros/uid-tech'),{perfil:'ADMIN'}));
+    await assertFails(deleteDoc(doc(admin,root+'/membros/uid-admin')));
+    const photo={imagem:'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==',categoria:'Entrada',criadoEm:'2026-12-09T00:00:00Z',autorUid:'uid-tech',tipo:'image/jpeg',versao:1};
+    await assertSucceeds(setDoc(doc(tech,root+'/ordens/os1/fotos/foto1'),photo));
+    await assertFails(setDoc(doc(rogue,root+'/ordens/os1/fotos/foto2'),{...photo,autorUid:'uid-estranho'}));
+    await assertFails(setDoc(doc(tech,root+'/ordens/os1/fotos/foto3'),{...photo,autorUid:'uid-admin'}));
+    await assertSucceeds(getDoc(doc(admin,root+'/ordens/os1/fotos/foto1')));
+    await assertSucceeds(deleteDoc(doc(tech,root+'/ordens/os1/fotos/foto1')));
+    console.log('Regras Firestore: 22 testes de autorização aprovados');
+  }finally{await env.cleanup();}
+})().catch(err=>{console.error(err);process.exitCode=1;});
