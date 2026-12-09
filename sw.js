@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestao-oficinas-pro-users-v15-6';
+const CACHE_NAME = 'gestao-oficinas-auth-recovery-v15-7';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js',
   './auth-firebase.js', './usuarios-firebase.js', './firebase-db.js', './fotos-os.js', './senatran-adapter.js',
