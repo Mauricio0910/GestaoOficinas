@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f3d5e">
   <title>GestãoOficinas Pro</title>
   <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="styles.css?v=15.6">
+  <link rel="stylesheet" href="styles.css?v=15.7">
 </head>
 <body>
   <div id="app">
@@ -36,6 +36,8 @@
             <input id="loginSenha" type="password" autocomplete="current-password" placeholder="Informe sua senha" required>
           </label>
           <button class="btn primary full" type="submit">Entrar</button>
+          <button class="btn ghost full" id="btnEsqueciSenha" type="button">Esqueci minha senha</button>
+          <p id="loginMensagem" class="hint" role="status" aria-live="polite"></p>
         </form>
       </div>
     </section>
@@ -82,7 +84,7 @@
           </div>
           <div class="top-actions">
             <span class="license-pill">✓ Licença ativa</span>
-            <span class="badge" title="Interface de vistoria e identificação veicular">v15.6</span>
+            <span class="badge" title="Interface de vistoria e identificação veicular">v15.7</span>
             <span id="currentUserBadge" class="badge"></span>
             <button id="btnInstallApp" class="btn ghost hidden">Instalar app</button>
             <button id="btnLogout" class="btn ghost">Sair</button>
@@ -358,6 +360,6 @@
 
   <div id="toast" class="toast hidden"></div>
 
-  <script type="module" src="app.js?v=15.6"></script>
+  <script type="module" src="app.js?v=15.7"></script>
 </body>
 </html>
