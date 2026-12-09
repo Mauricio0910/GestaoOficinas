@@ -1,0 +1,25 @@
+name: Cadastro Firebase - verificacoes
+on:
+  push:
+    branches:
+      - feature/cadastro-usuarios-firebase-20261209
+  pull_request:
+    branches: [main]
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Sintaxe dos módulos
+        run: |
+          node --check app.js
+          node --check firebase-db.js
+          node --check usuarios-firebase.js
+          node --check auth-firebase.js
+          node --check fotos-os.js
+          node --check sw.js
+      - name: Verificações estáticas de acesso
+        run: node scripts/verificar-usuarios.mjs
