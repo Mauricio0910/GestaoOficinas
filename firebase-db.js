@@ -5,12 +5,14 @@ import {
 } from './firebase-config.js';
 
 const SDK_VERSION = '12.14.0';
-const DATA_COLLECTIONS = ['users', 'clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
+// Não ler nem regravar a coleção users legada: contém senhas em texto claro.
+const DATA_COLLECTIONS = ['clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
 
 let firebaseApp = null;
 let firestore = null;
 let fb = null;
 let saveQueue = Promise.resolve();
+let lastPersisted = null;
 
 function isPlaceholder(value) {
   return !value || String(value).includes('COLE_AQUI') || String(value).includes('SEU_');
@@ -62,13 +64,16 @@ async function importFirebaseSdk() {
 
   fb = {
     initializeApp: appSdk.initializeApp,
+    getApps: appSdk.getApps,
+    getApp: appSdk.getApp,
     getFirestore: firestoreSdk.getFirestore,
     doc: firestoreSdk.doc,
     getDoc: firestoreSdk.getDoc,
     setDoc: firestoreSdk.setDoc,
     collection: firestoreSdk.collection,
     getDocs: firestoreSdk.getDocs,
-    writeBatch: firestoreSdk.writeBatch
+    writeBatch: firestoreSdk.writeBatch,
+    deleteDoc: firestoreSdk.deleteDoc
   };
 }
 
@@ -99,7 +104,7 @@ export const firebaseStore = {
     if (this.enabled) return true;
 
     await importFirebaseSdk();
-    firebaseApp = fb.initializeApp(firebaseConfig);
+    firebaseApp = fb.getApps().length ? fb.getApp() : fb.initializeApp(firebaseConfig);
     firestore = fb.getFirestore(firebaseApp);
     this.enabled = true;
 
@@ -124,10 +129,7 @@ export const firebaseStore = {
     const configSnapshot = await fb.getDoc(this.configDoc());
 
     if (!configSnapshot.exists()) {
-      const seed = clone(seedDatabase);
-      seed.session = null;
-      await this.saveNow(seed);
-      return seed;
+      throw new Error('Configuração da oficina ausente. Implantação inicial deve ser autorizada e executada separadamente.');
     }
 
     const loaded = {
@@ -153,7 +155,7 @@ export const firebaseStore = {
 
     sortByDateDesc(loaded.logs, 'data');
     sortByDateDesc(loaded.ordens, 'dataAbertura');
-
+    lastPersisted = clone(loaded);
     return loaded;
   },
 
@@ -170,39 +172,30 @@ export const firebaseStore = {
 
   async saveNow(database) {
     if (!this.enabled) return false;
+    if (!lastPersisted) throw new Error('Nenhuma base autenticada foi carregada. Gravação bloqueada.');
 
-    await fb.setDoc(this.configDoc(), sanitizeForFirestore(database.config || {}));
-
+    // Grava apenas documentos alterados desde o último salvamento confirmado.
+    // Não efetua exclusões por diferenças em coleções (proteção contra perda em massa).
+    const changes = [];
+    const beforeConfig = sanitizeForFirestore(lastPersisted.config || {});
+    const afterConfig = sanitizeForFirestore(database.config || {});
+    if (JSON.stringify(beforeConfig) !== JSON.stringify(afterConfig)) {
+      changes.push({ type: 'set', ref: this.configDoc(), data: afterConfig });
+    }
     for (const name of DATA_COLLECTIONS) {
-      const desired = new Map((database[name] || [])
+      const old = new Map((lastPersisted[name] || [])
         .filter(item => item && item.id)
-        .map(item => [String(item.id), item]));
-
-      const existingSnapshot = await fb.getDocs(this.collectionRef(name));
-      const existingIds = new Set(existingSnapshot.docs.map(doc => doc.id));
-
-      const operations = [];
-
-      for (const [id, item] of desired.entries()) {
-        operations.push({
-          type: 'set',
-          ref: this.docRef(name, id),
-          data: sanitizeForFirestore(item)
-        });
-      }
-
-      for (const id of existingIds) {
-        if (!desired.has(id)) {
-          operations.push({
-            type: 'delete',
-            ref: this.docRef(name, id)
-          });
+        .map(item => [String(item.id), sanitizeForFirestore(item)]));
+      const current = (database[name] || []).filter(item => item && item.id);
+      for (const item of current) {
+        const value = sanitizeForFirestore(item);
+        if (JSON.stringify(old.get(String(item.id))) !== JSON.stringify(value)) {
+          changes.push({type:'set',ref:this.docRef(name,String(item.id)),data:value});
         }
       }
-
-      await commitInBatches(operations);
     }
-
+    await commitInBatches(changes);
+    lastPersisted = clone(database);
     return true;
   }
 };

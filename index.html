@@ -30,13 +30,13 @@
         </div>
         <form id="loginForm">
           <label>E-mail
-            <input id="loginEmail" type="email" autocomplete="username" value="admin@oficina.com" required>
+            <input id="loginEmail" type="email" autocomplete="username" placeholder="Seu e-mail cadastrado no Firebase" required>
           </label>
           <label>Senha
-            <input id="loginSenha" type="password" autocomplete="current-password" value="admin123" required>
+            <input id="loginSenha" type="password" autocomplete="current-password" placeholder="Sua senha do Firebase Authentication" required>
           </label>
           <button class="btn primary full" type="submit">Entrar</button>
-          <p class="hint">Usuário inicial: <b>admin@oficina.com</b> / <b>admin123</b></p>
+          <p class="hint">Acesse com seu usuário autorizado no Firebase Authentication.</p>
         </form>
       </div>
     </section>
@@ -68,7 +68,7 @@
           <button data-tab="pecas">Peças / Estoque</button>
           <button data-tab="comissoes">Comissões</button>
           <button data-tab="logs">Logs</button>
-          <button data-tab="usuarios">Usuários</button>
+          <!-- Usuários agora são gerenciados pelo Firebase Authentication. -->
           <button data-tab="config">Configurações</button>
         </nav>
       </aside>

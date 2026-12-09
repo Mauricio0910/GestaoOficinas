@@ -1,0 +1,60 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedTenant(oficinaId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.oficinaId == oficinaId
+        && request.auth.token.oficinaRole in ['admin', 'gestor', 'tecnico', 'atendente'];
+    }
+    function manager(oficinaId) {
+      return signedTenant(oficinaId)
+        && request.auth.token.oficinaRole in ['admin','gestor'];
+    }
+    match /oficinas/{oficinaId}/meta/{id} {
+      allow read: if signedTenant(oficinaId);
+      allow create, update: if manager(oficinaId);
+      allow delete: if false;
+    }
+    match /oficinas/{oficinaId}/users/{id} {
+      // DOCUMENTOS LEGADOS CONTÊM SENHAS EM TEXTO CLARO.
+      // Não habilitar até remover as senhas, migrar Firebase Auth e
+      // atribuir claims de forma confiável no backend.
+      allow read, write: if false;
+    }
+    // Fotos da OS no Spark: uma fotografia JPEG comprimida por documento.
+    match /oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId} {
+      allow read: if signedTenant(oficinaId);
+      allow create: if signedTenant(oficinaId)
+        && request.auth.token.oficinaRole in ['admin','gestor','tecnico']
+        && request.resource.data.keys().hasOnly(['imagem','categoria','criadoEm','autorUid','tipo','versao'])
+        && request.resource.data.imagem is string
+        && request.resource.data.imagem.size() <= 163840
+        && request.resource.data.imagem.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
+        && request.resource.data.categoria in ['Entrada','Avaria','Execucao','Saida']
+        && request.resource.data.tipo == 'image/jpeg'
+        && request.resource.data.versao == 1
+        && request.resource.data.autorUid == request.auth.uid
+        && request.resource.data.criadoEm is string;
+      allow update: if false;
+      allow delete: if manager(oficinaId)
+        || (signedTenant(oficinaId)
+          && request.auth.token.oficinaRole == 'tecnico'
+          && resource.data.autorUid == request.auth.uid);
+    }
+    match /oficinas/{oficinaId}/{colecao}/{id} {
+      allow read: if signedTenant(oficinaId) && colecao in [
+        'clientes','veiculos','servicos','pecas','ordens','logs',
+        'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'
+      ];
+      allow create, update: if signedTenant(oficinaId) && colecao in [
+        'clientes','veiculos','servicos','pecas','ordens',
+        'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'
+      ];
+      allow delete: if manager(oficinaId) && colecao in [
+        'clientes','veiculos','servicos','pecas','ordens',
+        'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'
+      ];
+    }
+  }
+}

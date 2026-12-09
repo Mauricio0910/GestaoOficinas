@@ -4,6 +4,9 @@
    Sem integração SENATRAN nesta versão. Estrutura preparada para API futura. */
 
 import { firebaseStore } from './firebase-db.js';
+import { loginFirebase, restoreFirebaseAuth, logoutFirebase } from './auth-firebase.js';
+import { mountFotosOS } from './fotos-os.js';
+import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -29,17 +32,16 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 document.addEventListener('DOMContentLoaded', async () => {
+  $('#loginView')?.classList.remove('hidden');
+  bindGlobalEvents();
+  registerServiceWorker();
+  bindInstallPrompt();
   try {
-    $('#loginView')?.classList.remove('hidden');
-    db = await loadDb();
-    bindGlobalEvents();
-    restoreSession();
-    registerServiceWorker();
-    bindInstallPrompt();
-    updateStorageStatus();
+    const usuario = await restoreFirebaseAuth();
+    if (usuario) await iniciarSessaoFirebase(usuario);
   } catch (err) {
-    console.error(err);
-    toast('Falha ao iniciar a aplicação. Verifique a configuração do Firebase.');
+    console.error('Sessão Firebase não autorizada:', err);
+    toast(err.message || 'Faça login no Firebase Authentication.');
   }
 });
 
@@ -414,7 +416,8 @@ function vehicleCatalog() {
 }
 
 function normalizeDb(database) {
-  const d = database || demoDb();
+  if (!database) throw new Error('Dados da oficina ainda não carregados do Firebase.');
+  const d = database;
   d.config = d.config || {};
   d.config.licencaStatus = d.config.licencaStatus || 'DEMO';
   d.config.licencaTenant = d.config.licencaTenant || 'oficina_demo';
@@ -514,148 +517,15 @@ function defectSeverityClass(gravidade) {
 }
 
 
-function demoDb() {
-  const adminId = uuid();
-  const mecId = uuid();
-  const cli1 = uuid();
-  const cli2 = uuid();
-  const vei1 = uuid();
-  const vei2 = uuid();
-  const serv1 = uuid();
-  const serv2 = uuid();
-  const peca1 = uuid();
-  const peca2 = uuid();
-  const os1 = uuid();
-
-  return {
-    config: {
-      nomeFantasia: 'Oficina Modelo',
-      cnpj: '00000000000000',
-      telefone: '(11) 99999-0000',
-      email: 'contato@oficina.com',
-      endereco: 'Rua Exemplo, 100 - Centro',
-      garantiaPadraoDias: 90,
-      comissaoPadrao: 10,
-      licencaChave: '',
-      licencaStatus: 'DEMO',
-      licencaApiUrl: '',
-      licencaTenant: 'oficina_demo',
-      licencaValidaAte: '',
-      licencaUltimaValidacao: '',
-      licencaDeviceId: ''
-    },
-    session: null,
-    catalogoVeiculos: mergeCatalogs(vehicleCatalog()),
-    catalogoPartes: Object.entries(inspectionCatalogByType()).flatMap(([tipoVeiculo, partes]) => partes.map(p => ({ ...p, tipoVeiculo, id: `${tipoVeiculo}-${p.key}` }))),
-    catalogoPecas: [],
-    servicosCatalogo: [],
-    users: [
-      { id: adminId, nome: 'Administrador', email: 'admin@oficina.com', senha: 'admin123', perfil: 'ADMIN', ativo: true, criadoEm: nowIso() },
-      { id: mecId, nome: 'João Mecânico', email: 'mecanico@oficina.com', senha: '123456', perfil: 'MECANICO', ativo: true, criadoEm: nowIso() }
-    ],
-    clientes: [
-      { id: cli1, tipoPessoa: 'F', nome: 'Carlos Silva', cpfCnpj: '12345678900', telefone: '(11) 98888-1000', whatsapp: '(11) 98888-1000', email: 'carlos@email.com', endereco: 'Rua A, 10', consentimentoLgpd: true, criadoEm: nowIso() },
-      { id: cli2, tipoPessoa: 'F', nome: 'Mariana Costa', cpfCnpj: '22233344455', telefone: '(11) 97777-2000', whatsapp: '(11) 97777-2000', email: 'mariana@email.com', endereco: 'Rua B, 20', consentimentoLgpd: true, criadoEm: nowIso() }
-    ],
-    veiculos: [
-      { id: vei1, clienteId: cli1, placa: 'ABC1D23', chassi: '', renavam: '', catalogoId: 'toyota-corolla', marca: 'Toyota', modelo: 'Corolla', anoFabricacao: 2019, anoModelo: 2020, cor: 'Prata', combustivel: 'Flex', kmAtual: 65800, origemDados: 'MANUAL', tipoVeiculo: 'AUTOMOVEL', criadoEm: nowIso() },
-      { id: vei2, clienteId: cli2, placa: 'XYZ9A87', chassi: '', renavam: '', catalogoId: 'honda-civic', marca: 'Honda', modelo: 'Civic', anoFabricacao: 2018, anoModelo: 2018, cor: 'Preto', combustivel: 'Flex', kmAtual: 82500, origemDados: 'MANUAL', tipoVeiculo: 'AUTOMOVEL', criadoEm: nowIso() }
-    ],
-    servicos: [
-      { id: serv1, descricao: 'Troca de óleo e filtro', valorPadrao: 120, garantiaDias: 30, comissaoPercentual: 5, ativo: true },
-      { id: serv2, descricao: 'Diagnóstico eletrônico', valorPadrao: 180, garantiaDias: 15, comissaoPercentual: 10, ativo: true }
-    ],
-    pecas: [
-      { id: peca1, sku: 'OLEO-5W30', descricao: 'Óleo 5W30 sintético 1L', custo: 32, precoVenda: 52, estoqueAtual: 12, estoqueMinimo: 5, ativo: true },
-      { id: peca2, sku: 'FILT-OLEO-001', descricao: 'Filtro de óleo', custo: 25, precoVenda: 45, estoqueAtual: 3, estoqueMinimo: 5, ativo: true }
-    ],
-    ordens: [
-      {
-        id: os1,
-        numero: 1001,
-        clienteId: cli1,
-        veiculoId: vei1,
-        status: 'AGUARDANDO_APROVACAO',
-        kmEntrada: 65820,
-        reclamacao: 'Cliente relata barulho na suspensão e solicita revisão geral.',
-        diagnostico: 'Necessário verificar buchas, bieletas e amortecedores.',
-        previsaoEntrega: '',
-        criadoPor: adminId,
-        dataAbertura: nowIso(),
-        dataFechamento: '',
-        servicos: [{ id: uuid(), servicoId: serv2, mecanicoId: mecId, descricao: 'Diagnóstico eletrônico', quantidade: 1, valorUnitario: 180, comissaoPercentual: 10 }],
-        pecas: [],
-        checklist: { entrada: { combustivel: 50, estepe: true, macaco: true, chaveRoda: true, observacoes: 'Veículo com pequenos riscos laterais.', marcacoes: [{ id: uuid(), area: 'Lateral esquerda', tipo: 'Risco', x: 36, y: 44, obs: 'Risco superficial', fotoUrl: '' }], assinatura: '' }, saida: null },
-        garantia: null,
-        aprovadoEm: '',
-        faturadoEm: ''
-      }
-    ],
-    logs: []
-  };
-}
 
 async function loadDb() {
-  let initialized = false;
-
-  try {
-    initialized = await firebaseStore.init();
-  } catch (err) {
-    console.error('Falha ao inicializar Firebase:', err);
-    firebaseStore.enabled = false;
-    firebaseStore.permissionError = false;
-    toast('Firebase não inicializou. Usando banco local temporário.');
-  }
-
-  if (initialized) {
-    try {
-      const cloudDb = await firebaseStore.loadOrSeed(demoDb());
-      cloudDb.session = localStorage.getItem(`${STORAGE_KEY}_session`) || null;
-      localStorage.setItem(`${STORAGE_KEY}_cache`, JSON.stringify(cloudDb));
-      return normalizeDb(cloudDb);
-    } catch (err) {
-      console.error('Falha ao carregar Firestore:', err);
-
-      const code = String(err?.code || err?.message || '').toLowerCase();
-      firebaseStore.permissionError = code.includes('permission') || code.includes('permission-denied');
-      firebaseStore.enabled = false;
-
-      if (firebaseStore.permissionError) {
-        toast('Firestore bloqueado por regras. Usando cache/local até publicar as regras de teste.');
-      } else {
-        toast('Não foi possível ler o Firestore. Usando cache/local temporário.');
-      }
-
-      const cached = localStorage.getItem(`${STORAGE_KEY}_cache`) || localStorage.getItem(STORAGE_KEY);
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          parsed.session = localStorage.getItem(`${STORAGE_KEY}_session`) || parsed.session || null;
-          return normalizeDb(parsed);
-        } catch {
-          // Continua para recriar a base demo local.
-        }
-      }
-
-      const d = demoDb();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
-      return normalizeDb(d);
-    }
-  }
-
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    const d = demoDb();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
-    return normalizeDb(d);
-  }
-  try {
-    return normalizeDb(JSON.parse(raw));
-  } catch {
-    const d = demoDb();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
-    return normalizeDb(d);
-  }
+  // Somente Firebase: não permitir fallback local com dados reais, nem seed automático.
+  const initialized = await firebaseStore.init();
+  if (!initialized) throw new Error('Firebase indisponível: confira a configuração do projeto.');
+  const cloudDb = await firebaseStore.loadOrSeed(null);
+  cloudDb.session = null;
+  // Não gravar uma cópia integral de clientes e OS em localStorage.
+  return normalizeDb(cloudDb);
 }
 
 function saveDb() {
@@ -663,7 +533,7 @@ function saveDb() {
 
   if (firebaseStore.enabled) {
     const snapshot = JSON.parse(JSON.stringify({ ...db, session: null }));
-    localStorage.setItem(`${STORAGE_KEY}_cache`, JSON.stringify(snapshot));
+    // Dados pessoais não são mantidos em cache local na aplicação autenticada.
     return firebaseStore.save(snapshot).catch(err => {
       console.error(err);
       toast('Não foi possível salvar no Firebase. Alterações mantidas no cache local.');
@@ -671,8 +541,7 @@ function saveDb() {
     });
   }
 
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-  return Promise.resolve(true);
+  return Promise.reject(new Error('Gravação local desabilitada. Faça login no Firebase.'));
 }
 
 async function persistDb() {
@@ -735,44 +604,40 @@ function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
   saveDb();
 }
 
-function restoreSession() {
-  const sessionId = firebaseStore.enabled
-    ? localStorage.getItem(`${STORAGE_KEY}_session`)
-    : db.session;
-
-  if (sessionId) {
-    currentUser = db.users.find(u => u.id === sessionId && u.ativo);
-  }
-
-  if (currentUser) {
-    showMain();
-  } else {
-    $('#loginView').classList.remove('hidden');
-    $('#mainView').classList.add('hidden');
-  }
+async function iniciarSessaoFirebase(usuario) {
+  // Firestore só pode ser consultado após token e vínculo da oficina validados.
+  const loaded = await loadDb();
+  db = loaded;
+  currentUser = {id: usuario.uid, ...usuario};
+  // A coleção de usuários legados não autoriza login.
+  // O usuário autenticado fica disponível para identificação de ações.
+  if (!db.users.some(u=>u.id===usuario.uid)) db.users.push({id:usuario.uid,nome:usuario.nome,email:usuario.email,perfil:usuario.perfil,ativo:true});
+  updateStorageStatus();
+  showMain();
 }
 
 function bindGlobalEvents() {
-  $('#loginForm').addEventListener('submit', ev => {
+  $('#loginForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const email = $('#loginEmail').value.trim().toLowerCase();
-    const senha = $('#loginSenha').value;
-    const user = db.users.find(u => u.email.toLowerCase() === email && u.senha === senha && u.ativo);
-    if (!user) return toast('Usuário ou senha inválidos.');
-    currentUser = user;
-    db.session = user.id;
-    localStorage.setItem(`${STORAGE_KEY}_session`, user.id);
-    saveDb();
-    logAction('usuarios', user.id, 'LOGIN', null, { email: user.email });
-    showMain();
+    const botao = $('#loginForm button[type="submit"]');
+    botao.disabled = true;
+    try {
+      const user = await loginFirebase($('#loginEmail').value.trim(), $('#loginSenha').value);
+      await iniciarSessaoFirebase(user);
+      toast('Acesso autorizado pelo Firebase.');
+    } catch(err) {
+      console.error('Falha na autenticação:', err);
+      toast(err.message || 'Falha de autenticação Firebase.');
+    } finally { botao.disabled = false; $('#loginSenha').value = ''; }
   });
 
-  $('#btnLogout').addEventListener('click', () => {
-    logAction('usuarios', currentUser?.id, 'LOGOUT', null, null);
+  $('#btnLogout').addEventListener('click', async () => {
+    try { await logoutFirebase(); }
+    catch (err) { toast('Não foi possível encerrar a sessão.'); return; }
     currentUser = null;
-    db.session = null;
+    db = null;
     localStorage.removeItem(`${STORAGE_KEY}_session`);
-    saveDb();
+    localStorage.removeItem(`${STORAGE_KEY}_cache`);
     $('#loginView').classList.remove('hidden');
     $('#mainView').classList.add('hidden');
   });
@@ -904,41 +769,12 @@ function bindConfig() {
     downloadText(`backup-oficinapro-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(db, null, 2), 'application/json');
   });
 
-  $('#inputImportBackup').addEventListener('change', ev => {
-    const file = ev.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const imported = JSON.parse(reader.result);
-        if (!imported.users || !imported.ordens) throw new Error('Arquivo inválido');
-        db = imported;
-        saveDb();
-        currentUser = db.users.find(u => u.id === db.session) || db.users[0];
-        db.session = currentUser?.id || null;
-        if (db.session) localStorage.setItem(`${STORAGE_KEY}_session`, db.session);
-        saveDb();
-        toast('Backup importado.');
-        showMain();
-      } catch {
-        toast('Arquivo de backup inválido.');
-      }
-    };
-    reader.readAsText(file);
-  });
+  // Importação e restauração da base demo desativadas durante a migração Auth.
+  // Um backup só poderá ser restaurado por processo administrativo auditado.
+  $('#inputImportBackup').disabled = true;
+  $('#btnResetDemo').disabled = true;
+  $('#btnResetDemo').hidden = true;
 
-  $('#btnResetDemo').addEventListener('click', () => {
-    if (confirm('Restaurar a base demo apagará os dados atuais deste ambiente. Continuar?')) {
-      db = demoDb();
-      currentUser = null;
-      db.session = null;
-      localStorage.removeItem(`${STORAGE_KEY}_session`);
-      saveDb();
-      restoreSession();
-      updateStorageStatus();
-      toast('Base demo restaurada.');
-    }
-  });
 }
 
 function renderAll() {
@@ -1281,6 +1117,7 @@ function openOsDetails(os) {
       <button class="btn small primary" data-mini="resumo">Resumo</button>
       <button class="btn small" data-mini="itens">Serviços/Peças</button>
       <button class="btn small" data-mini="checklist">Inspeção técnica</button>
+      <button class="btn small" data-mini="fotos">Fotos e vistoria</button>
       <button class="btn small" data-mini="assinatura">Assinatura</button>
       <button class="btn small" data-mini="garantia">Garantia</button>
     </div>
@@ -1349,6 +1186,8 @@ function openOsDetails(os) {
       ${renderChecklistHtml(os)}
     </div>
 
+    <div id="mini-fotos" class="mini-tab"><p class="hint">Abra esta aba para carregar as fotos protegidas.</p></div>
+
     <div id="mini-assinatura" class="mini-tab">
       <article class="card">
         <h3>Assinatura digital do cliente</h3>
@@ -1377,6 +1216,7 @@ function openOsDetails(os) {
       $$('.mini-tab').forEach(t => t.classList.remove('active'));
       $(`#mini-${btn.dataset.mini}`).classList.add('active');
       if (btn.dataset.mini === 'assinatura') initSignaturePad(os);
+      if (btn.dataset.mini === 'fotos') mountFotosOS(os.id, $('#mini-fotos')).catch(e => toast('Fotos: ' + e.message));
     }));
     $('#btnEditarOs').addEventListener('click', () => openOsForm(os));
     $('#btnStatusOs').addEventListener('click', () => openStatusForm(os));
@@ -2477,6 +2317,11 @@ function openVeiculoForm(v = null, prefill = null) {
         kmAtual: Number(fd.get('kmAtual') || 0),
         origemDados: cat ? 'CATALOGO_LOCAL' : 'MANUAL'
       };
+      const identificacao = validarIdentificacaoVeicular(obj);
+      if (identificacao.erros.length) { toast(identificacao.erros.join(' | ')); return; }
+      obj.placa = identificacao.placa;
+      obj.chassi = identificacao.chassi;
+      obj.renavam = identificacao.renavam;
       if (v) {
         const before = JSON.parse(JSON.stringify(v));
         Object.assign(v, obj);

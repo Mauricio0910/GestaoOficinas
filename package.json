@@ -1,0 +1,13 @@
+{
+  "name": "gestaooficinas-firebase-admin-tools",
+  "private": true,
+  "type": "module",
+  "description": "Ferramentas administrativas locais de homologação, nunca executadas no GitHub Pages",
+  "scripts": {
+    "claims": "node scripts/atribuir-claims.mjs",
+    "check": "node scripts/validar-estrutura.mjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}

@@ -1,0 +1,27 @@
+name: Etapa 15 - Verificacao estatica
+on:
+  push:
+    branches:
+      - feature/oficina-fotos-senatran-20261209
+  pull_request:
+    branches:
+      - main
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verificar sintaxe JavaScript
+        run: |
+          node --check app.js
+          node --check firebase-db.js
+          node --check fotos-os.js
+          node --check auth-firebase.js
+          node --check senatran-adapter.js
+          node --check sw.js
+          node --check scripts/atribuir-claims.mjs
+      - name: Verificacoes de integracao estaticas
+        run: node scripts/validar-estrutura.mjs

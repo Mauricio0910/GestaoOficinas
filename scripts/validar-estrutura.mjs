@@ -1,0 +1,21 @@
+// Verificações estáticas da Etapa 15.2; NÃO substituem testes do Firebase Emulator.
+import {readFileSync, existsSync} from 'node:fs';
+import assert from 'node:assert/strict';
+const read=p=>readFileSync(new URL('../'+p,import.meta.url),'utf8');
+const app=read('app.js');
+const photos=read('fotos-os.js');
+const rules=read('firebase/firestore.secure-staging.rules');
+const sw=read('sw.js');
+assert(app.includes('mountFotosOS(os.id'), 'Aba Fotos e vistoria não integrada');
+assert(app.includes('validarIdentificacaoVeicular(obj)'), 'Validação veicular ausente');
+assert(photos.includes('firebase-firestore'), 'Fotos precisam utilizar Firestore');
+assert(!photos.includes('firebase-storage'), 'Cloud Storage foi removido do plano Spark');
+assert(photos.includes('MAX_DATA_URL = 160 * 1024'), 'Limite de tamanho não encontrado');
+assert(photos.includes('MAX_PHOTOS = 6'), 'Limite de fotos não encontrado');
+assert(rules.includes('request.auth.token.oficinaId == oficinaId'), 'Falta isolamento de oficina');
+assert(rules.includes('request.resource.data.imagem.size() <= 163840'), 'Falta limite de payload no servidor');
+assert(!rules.includes('allow read, write: if true'), 'Regra de acesso público encontrada');
+assert(rules.includes("match /oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId}"), 'Regra de fotos ausente');
+assert(sw.includes("'./fotos-os.js'"), 'Cache PWA desatualizado');
+assert(existsSync(new URL('../senatran-adapter.js',import.meta.url)));
+console.log('12 verificações estáticas passaram. Homologação real do Firestore ainda pendente.');
