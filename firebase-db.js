@@ -62,6 +62,8 @@ async function importFirebaseSdk() {
 
   fb = {
     initializeApp: appSdk.initializeApp,
+    getApps: appSdk.getApps,
+    getApp: appSdk.getApp,
     getFirestore: firestoreSdk.getFirestore,
     doc: firestoreSdk.doc,
     getDoc: firestoreSdk.getDoc,
@@ -99,7 +101,7 @@ export const firebaseStore = {
     if (this.enabled) return true;
 
     await importFirebaseSdk();
-    firebaseApp = fb.initializeApp(firebaseConfig);
+    firebaseApp = fb.getApps().length ? fb.getApp() : fb.initializeApp(firebaseConfig);
     firestore = fb.getFirestore(firebaseApp);
     this.enabled = true;
 
@@ -191,14 +193,7 @@ export const firebaseStore = {
         });
       }
 
-      for (const id of existingIds) {
-        if (!desired.has(id)) {
-          operations.push({
-            type: 'delete',
-            ref: this.docRef(name, id)
-          });
-        }
-      }
+      // Exclusões em massa desativadas até migração para operações granulares.
 
       await commitInBatches(operations);
     }
