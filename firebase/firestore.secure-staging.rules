@@ -1,0 +1,40 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedTenant(oficinaId) {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.oficinaId == oficinaId
+        && request.auth.token.oficinaRole in ['admin', 'gestor', 'tecnico', 'atendente'];
+    }
+    function manager(oficinaId) {
+      return signedTenant(oficinaId)
+        && request.auth.token.oficinaRole in ['admin','gestor'];
+    }
+    match /oficinas/{oficinaId}/meta/{id} {
+      allow read: if signedTenant(oficinaId);
+      allow create, update: if manager(oficinaId);
+      allow delete: if false;
+    }
+    match /oficinas/{oficinaId}/users/{id} {
+      // DOCUMENTOS LEGADOS CONTÊM SENHAS EM TEXTO CLARO.
+      // Não habilitar até remover as senhas, migrar Firebase Auth e
+      // atribuir claims de forma confiável no backend.
+      allow read, write: if false;
+    }
+    match /oficinas/{oficinaId}/{colecao}/{id} {
+      allow read: if signedTenant(oficinaId) && colecao in [
+        'clientes','veiculos','servicos','pecas','ordens','logs',
+        'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'
+      ];
+      allow create, update: if signedTenant(oficinaId) && colecao in [
+        'clientes','veiculos','servicos','pecas','ordens',
+        'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'
+      ];
+      allow delete: if manager(oficinaId) && colecao in [
+        'clientes','veiculos','servicos','pecas','ordens',
+        'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'
+      ];
+    }
+  }
+}
