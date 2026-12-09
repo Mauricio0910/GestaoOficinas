@@ -5,9 +5,10 @@ service cloud.firestore {
 
     // SUBSTITUA pela UID da sua conta atual em Firebase Authentication.
     // Nunca publique esta regra com o marcador abaixo!
-    function proprietario() {
+    function proprietario(oficinaId) {
       return request.auth != null
-        && request.auth.uid == 'COLE_AQUI_UID_ADMIN_ATUAL';
+        && request.auth.uid == 'COLE_AQUI_UID_ADMIN_ATUAL'
+        && oficinaId == 'oficina_demo';
     }
 
     function vinculo(oficinaId) {
@@ -15,14 +16,14 @@ service cloud.firestore {
     }
     function autorizado(oficinaId) {
       return request.auth != null
-        && (proprietario()
+        && (proprietario(oficinaId)
           || (request.auth.token.email_verified == true
             && exists(/databases/$(database)/documents/oficinas/$(oficinaId)/membros/$(request.auth.uid))
             && vinculo(oficinaId).ativo == true));
     }
     function gestor(oficinaId) {
       return autorizado(oficinaId)
-        && (proprietario() || vinculo(oficinaId).perfil in ['ADMIN', 'GESTOR']);
+        && (proprietario(oficinaId) || vinculo(oficinaId).perfil in ['ADMIN', 'GESTOR']);
     }
     function operacional(oficinaId) {
       return autorizado(oficinaId)
@@ -41,7 +42,7 @@ service cloud.firestore {
         && request.resource.data.ativo == true
         && request.resource.data.criadoPor == request.auth.uid
         && (
-          (proprietario() && request.resource.data.perfil in [
+          (proprietario(oficinaId) && request.resource.data.perfil in [
             'ADMIN', 'GESTOR', 'MECANICO', 'ATENDENTE', 'FINANCEIRO'
           ]) ||
           request.resource.data.perfil in ['GESTOR','MECANICO','ATENDENTE','FINANCEIRO']
@@ -62,7 +63,7 @@ service cloud.firestore {
     // Coleção legada contém senhas em texto simples.
     // Somente o proprietário pode ler para migrar, ninguém pode gravar.
     match /oficinas/{oficinaId}/users/{id} {
-      allow read: if proprietario() && autorizado(oficinaId);
+      allow read: if proprietario(oficinaId) && autorizado(oficinaId);
       allow write: if false;
     }
 
@@ -87,6 +88,15 @@ service cloud.firestore {
           'catalogoVeiculos', 'catalogoPartes',
           'catalogoPecas', 'servicosCatalogo'
         ];
+    }
+
+    // Log de auditoria: inserir registros com o próprio UID, nunca reescrever.
+    match /oficinas/{oficinaId}/logs/{id} {
+      allow read: if autorizado(oficinaId);
+      allow create: if autorizado(oficinaId)
+        && request.resource.data.usuarioId == request.auth.uid
+        && request.resource.data.id == id;
+      allow update, delete: if false;
     }
 
     // Fotos comprimidas em documentos Firestore Spark.
