@@ -35,6 +35,7 @@ const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 document.addEventListener('DOMContentLoaded', async () => {
   $('#loginView')?.classList.remove('hidden');
   bindGlobalEvents();
+  window.__gestaoLoginInitialized = true;
   registerServiceWorker();
   bindInstallPrompt();
   try {
