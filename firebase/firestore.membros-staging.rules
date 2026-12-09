@@ -3,51 +3,48 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // SUBSTITUA pela UID da sua conta atual em Firebase Authentication.
-    // Nunca publique esta regra com o marcador abaixo!
-    function proprietario(oficinaId) {
+    // O ADMIN foi criado uma única vez via console e é imutável pelo app.
+    function membroExiste(oficinaId) {
       return request.auth != null
-        && request.auth.uid == 'COLE_AQUI_UID_ADMIN_ATUAL'
-        && oficinaId == 'oficina_demo';
+        && exists(/databases/$(database)/documents/oficinas/$(oficinaId)/membros/$(request.auth.uid));
     }
-
     function vinculo(oficinaId) {
       return get(/databases/$(database)/documents/oficinas/$(oficinaId)/membros/$(request.auth.uid)).data;
     }
+    function administrador(oficinaId) {
+      return membroExiste(oficinaId)
+        && vinculo(oficinaId).ativo == true
+        && vinculo(oficinaId).perfil == 'ADMIN';
+    }
     function autorizado(oficinaId) {
-      return request.auth != null
-        && (proprietario(oficinaId)
-          || (request.auth.token.email_verified == true
-            && exists(/databases/$(database)/documents/oficinas/$(oficinaId)/membros/$(request.auth.uid))
-            && vinculo(oficinaId).ativo == true));
+      return membroExiste(oficinaId)
+        && vinculo(oficinaId).ativo == true
+        && (administrador(oficinaId) || request.auth.token.email_verified == true);
     }
     function gestor(oficinaId) {
       return autorizado(oficinaId)
-        && (proprietario(oficinaId) || vinculo(oficinaId).perfil in ['ADMIN', 'GESTOR']);
+        && vinculo(oficinaId).perfil in ['ADMIN','GESTOR'];
     }
     function operacional(oficinaId) {
       return autorizado(oficinaId)
-        && (gestor(oficinaId) || vinculo(oficinaId).perfil in ['MECANICO', 'ATENDENTE']);
+        && vinculo(oficinaId).perfil in ['ADMIN','GESTOR','MECANICO','ATENDENTE'];
     }
 
     // Contas e perfis dentro da oficina. Não contêm senhas.
     match /oficinas/{oficinaId}/membros/{uid} {
-      allow get, list: if autorizado(oficinaId);
-      allow create: if gestor(oficinaId)
+      allow get: if autorizado(oficinaId) && (request.auth.uid == uid || gestor(oficinaId));
+      allow list: if gestor(oficinaId);
+      allow create: if administrador(oficinaId)
         && request.resource.data.keys().hasOnly([
           'nome', 'email', 'perfil', 'ativo', 'criadoEm', 'criadoPor'
         ])
         && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 2
         && request.resource.data.email is string
         && request.resource.data.ativo == true
         && request.resource.data.criadoPor == request.auth.uid
-        && (
-          (proprietario(oficinaId) && request.resource.data.perfil in [
-            'ADMIN', 'GESTOR', 'MECANICO', 'ATENDENTE', 'FINANCEIRO'
-          ]) ||
-          request.resource.data.perfil in ['GESTOR','MECANICO','ATENDENTE','FINANCEIRO']
-        );
-      allow update: if gestor(oficinaId)
+        && request.resource.data.perfil in ['GESTOR','MECANICO','ATENDENTE','FINANCEIRO'];
+      allow update: if administrador(oficinaId)
         && resource.data.perfil != 'ADMIN'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo'])
         && request.resource.data.ativo is bool;
@@ -63,7 +60,7 @@ service cloud.firestore {
     // Coleção legada contém senhas em texto simples.
     // Somente o proprietário pode ler para migrar, ninguém pode gravar.
     match /oficinas/{oficinaId}/users/{id} {
-      allow read: if proprietario(oficinaId) && autorizado(oficinaId);
+      allow read: if administrador(oficinaId);
       allow write: if false;
     }
 
