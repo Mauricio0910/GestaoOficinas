@@ -1,10 +1,11 @@
-const CACHE_NAME = 'gestao-oficinas-pro-fotos-etapa15-v11';
+const CACHE_NAME = 'gestao-oficinas-auth-spark-v12';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './firebase-db.js',
+  './auth-firebase.js',
   './fotos-os.js',
   './senatran-adapter.js',
   './manifest.json',
