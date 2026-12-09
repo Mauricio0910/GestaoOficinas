@@ -1,24 +1,37 @@
-# Etapa 15 — GitHub Pages, fotografias e SENATRAN
+# GestãoOficinas Pro — Fotografias com Firebase Spark (Etapa 15.2)
 
-O sistema original utiliza GitHub Pages e Firestore. O layout e o login legado foram preservados.
+## Decisão
+O usuário mantém plano gratuito **Firebase Spark** e GitHub Pages. Portanto, **Cloud Storage não é usado**.
+Fotos são comprimidas no navegador para JPEG com até 960 px no lado maior e documento de até 160 KiB de texto base64.
+Cada foto é salva separadamente em:
 
-## Fotos
-O arquivo fotos-os.js adiciona a aba Fotos e vistoria dentro da OS. Exige Firebase Authentication com e-mail verificado e custom claims oficinaId = FIREBASE_TENANT_ID e oficinaRole igual a admin, gestor ou tecnico. Cadastre os usuários autorizados no Firebase Authentication e atribua claims por Firebase Admin SDK em ambiente administrativo seguro; não faça essa atribuição no navegador.
+```
+oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId}
+```
 
-Habilite Cloud Storage, configure CORS para a origem https://mauricio0910.github.io e publique as regras em firebase/storage.photos.rules após revisão. Verifique exigências de plano e custos. JPG, PNG, WebP até 5 MB; limite de 20 por OS verificado no cliente (para limite obrigatório implementar backend). As imagens não ficam no GitHub.
+Os registros originais da OS são preservados. A galeria permite até 6 fotografias por OS, limite aplicado no cliente, e exige Firebase Auth com email verificado, claim `oficinaId` correspondente e perfil admin/gestor/tecnico. As regras em `firebase/firestore.secure-staging.rules` também restringem cada documento e tamanho, mas **a quantidade de 6 fotos não é garantida pelas regras** (concorrência, scripts externos): para garantia rígida de contagem seria preciso backend/transações com controles adicionais.
 
-**ALERTA:** A regra atualmente versionada em firestore.rules permite acesso público aos dados; não implante dados reais antes de corrigir autenticação e isolamento multioficina. Não substituímos regras existentes automaticamente para evitar interrupção da aplicação, mas é necessário corrigir antes da liberação comercial.
+## Atenção: plano gratuito não é ilimitado
+
+O Firestore Spark tem cotas de armazenamento e operações. A imagem comprimida ocupa mais espaço que JPEG original por causa do base64. Limites oficiais: https://firebase.google.com/docs/firestore/quotas e https://firebase.google.com/pricing.
+A solução é adequada a MVP/homologação de pequeno porte, **não substitui um serviço de armazenamento de objetos** para grandes volumes e fotografias em alta resolução.
+
+## Segurança / migração
+
+A aplicação original possui login interno e a regra atual `firestore.rules` pode permitir leitura e escrita públicas. A branch contém regras seguras de homologação separadas, **não implantadas no Firebase**. Não publicar fotografias reais enquanto a migração para Firebase Auth e a proteção completa do Firestore não estiver concluída.
+
+Passos:
+1. Backup verificável do Firestore, inclusive cadastros e OS.
+2. Provisionar usuários no Firebase Authentication e atribuir claims com a ferramenta em `scripts/atribuir-claims.mjs` (executar em ambiente administrativo seguro).
+3. Eliminar senhas legadas e substituir login interno por Firebase Auth na aplicação toda.
+4. Refatorar `firebase-db.js` para gravações por documento, evitando sobrescritas de coleções.
+5. Testar as regras no Firebase Emulator com contas de oficinas diferentes.
+6. Validar upload, visualização, remoção, persistência em outro dispositivo, uso de cota e operações.
+7. Só depois publicar as regras e mesclar a branch no GitHub Pages.
+8. Criar rotina auditável de exclusão das fotos quando uma OS for excluída e política de retenção/LGPD.
+
+Não existe um requisito de instalação de Python, SQLite ou SQL Server para esta funcionalidade.
 
 ## SENATRAN
-Placa, chassi e Renavam já constavam no formulário existente. O novo arquivo senatran-adapter.js prepara validação de formato e bloqueio explícito da consulta oficial; nenhuma credencial governamental foi fornecida. Integração somente depois de autorização SENATRAN e contratação Serpro via backend seguro.
-- https://centraldeajuda.serpro.gov.br/consultasenatran/documentacao/
-- https://credencia.serpro.gov.br/
 
-## Homologação
-1. Configure usuários Auth de teste e claims (não usar login demo para fotos).
-2. Publique regras de Storage em homologação após revisão.
-3. Abra uma OS e a aba Fotos e vistoria, autorize com Firebase Auth.
-4. Faça upload, visualize no segundo dispositivo, exclua.
-5. Teste uma conta de outra oficina e uma conta sem login: devem ser bloqueadas.
-6. Revise LGPD, exclusão de imagens ao excluir OS, backup e retenção.
-7. Faça merge depois da homologação.
+O adaptador de consultas oficiais continua desativado por falta de autorização/credenciais do Serpro. Placa/chassi/Renavam podem ser cadastrados manualmente com validação básica.
