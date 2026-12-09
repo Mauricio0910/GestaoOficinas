@@ -12,6 +12,7 @@ let firebaseApp = null;
 let firestore = null;
 let fb = null;
 let saveQueue = Promise.resolve();
+let lastPersisted = null;
 
 function isPlaceholder(value) {
   return !value || String(value).includes('COLE_AQUI') || String(value).includes('SEU_');
@@ -154,7 +155,7 @@ export const firebaseStore = {
 
     sortByDateDesc(loaded.logs, 'data');
     sortByDateDesc(loaded.ordens, 'dataAbertura');
-
+    lastPersisted = clone(loaded);
     return loaded;
   },
 
@@ -171,33 +172,30 @@ export const firebaseStore = {
 
   async saveNow(database) {
     if (!this.enabled) return false;
+    if (!lastPersisted) throw new Error('Nenhuma base autenticada foi carregada. Gravação bloqueada.');
 
-    await fb.setDoc(this.configDoc(), sanitizeForFirestore(database.config || {}));
-
-    for (const name of DATA_COLLECTIONS) {
-      const desired = new Map((database[name] || [])
-        .filter(item => item && item.id)
-        .map(item => [String(item.id), item]));
-
-      const existingSnapshot = await fb.getDocs(this.collectionRef(name));
-      const existingIds = new Set(existingSnapshot.docs.map(doc => doc.id));
-
-      const operations = [];
-
-      for (const [id, item] of desired.entries()) {
-        operations.push({
-          type: 'set',
-          ref: this.docRef(name, id),
-          data: sanitizeForFirestore(item)
-        });
-      }
-
-      // Migração de segurança: nunca excluir documentos por ausência no snapshot local.
-      // Exclusões precisam ser operações pontuais auditadas após refatoração do módulo.
-
-      await commitInBatches(operations);
+    // Grava apenas documentos alterados desde o último salvamento confirmado.
+    // Não efetua exclusões por diferenças em coleções (proteção contra perda em massa).
+    const changes = [];
+    const beforeConfig = sanitizeForFirestore(lastPersisted.config || {});
+    const afterConfig = sanitizeForFirestore(database.config || {});
+    if (JSON.stringify(beforeConfig) !== JSON.stringify(afterConfig)) {
+      changes.push({ type: 'set', ref: this.configDoc(), data: afterConfig });
     }
-
+    for (const name of DATA_COLLECTIONS) {
+      const old = new Map((lastPersisted[name] || [])
+        .filter(item => item && item.id)
+        .map(item => [String(item.id), sanitizeForFirestore(item)]));
+      const current = (database[name] || []).filter(item => item && item.id);
+      for (const item of current) {
+        const value = sanitizeForFirestore(item);
+        if (JSON.stringify(old.get(String(item.id))) !== JSON.stringify(value)) {
+          changes.push({type:'set',ref:this.docRef(name,String(item.id)),data:value});
+        }
+      }
+    }
+    await commitInBatches(changes);
+    lastPersisted = clone(database);
     return true;
   }
 };
