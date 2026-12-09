@@ -30,6 +30,18 @@ service cloud.firestore {
         && vinculo(oficinaId).perfil in ['ADMIN','GESTOR','MECANICO','ATENDENTE'];
     }
 
+    // Permissões de escrita por coleção. Leitura granular exige migrar
+    // o carregamento integral do aplicativo antes de restringir acesso.
+    function escreveColecao(oficinaId, colecao) {
+      return autorizado(oficinaId) && (
+        gestor(oficinaId)
+        || (vinculo(oficinaId).perfil == 'ATENDENTE'
+          && colecao in ['clientes','veiculos','ordens'])
+        || (vinculo(oficinaId).perfil == 'MECANICO'
+          && colecao == 'ordens')
+      );
+    }
+
     // Contas e perfis dentro da oficina. Não contêm senhas.
     match /oficinas/{oficinaId}/membros/{uid} {
       allow get: if autorizado(oficinaId) && (request.auth.uid == uid || gestor(oficinaId));
@@ -73,7 +85,7 @@ service cloud.firestore {
           'catalogoPecas', 'servicosCatalogo'
         ];
 
-      allow create, update: if operacional(oficinaId)
+      allow create, update: if escreveColecao(oficinaId, colecao)
         && colecao in [
           'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
           'catalogoVeiculos', 'catalogoPartes',
