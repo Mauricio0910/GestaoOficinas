@@ -416,7 +416,8 @@ function vehicleCatalog() {
 }
 
 function normalizeDb(database) {
-  const d = database || demoDb();
+  if (!database) throw new Error('Dados da oficina ainda não carregados do Firebase.');
+  const d = database;
   d.config = d.config || {};
   d.config.licencaStatus = d.config.licencaStatus || 'DEMO';
   d.config.licencaTenant = d.config.licencaTenant || 'oficina_demo';
@@ -516,86 +517,6 @@ function defectSeverityClass(gravidade) {
 }
 
 
-function demoDb() {
-  const adminId = uuid();
-  const mecId = uuid();
-  const cli1 = uuid();
-  const cli2 = uuid();
-  const vei1 = uuid();
-  const vei2 = uuid();
-  const serv1 = uuid();
-  const serv2 = uuid();
-  const peca1 = uuid();
-  const peca2 = uuid();
-  const os1 = uuid();
-
-  return {
-    config: {
-      nomeFantasia: 'Oficina Modelo',
-      cnpj: '00000000000000',
-      telefone: '(11) 99999-0000',
-      email: 'contato@oficina.com',
-      endereco: 'Rua Exemplo, 100 - Centro',
-      garantiaPadraoDias: 90,
-      comissaoPadrao: 10,
-      licencaChave: '',
-      licencaStatus: 'DEMO',
-      licencaApiUrl: '',
-      licencaTenant: 'oficina_demo',
-      licencaValidaAte: '',
-      licencaUltimaValidacao: '',
-      licencaDeviceId: ''
-    },
-    session: null,
-    catalogoVeiculos: mergeCatalogs(vehicleCatalog()),
-    catalogoPartes: Object.entries(inspectionCatalogByType()).flatMap(([tipoVeiculo, partes]) => partes.map(p => ({ ...p, tipoVeiculo, id: `${tipoVeiculo}-${p.key}` }))),
-    catalogoPecas: [],
-    servicosCatalogo: [],
-    users: [
-      { id: adminId, nome: 'Administrador', email: 'admin@oficina.com', senha: 'admin123', perfil: 'ADMIN', ativo: true, criadoEm: nowIso() },
-      { id: mecId, nome: 'João Mecânico', email: 'mecanico@oficina.com', senha: '123456', perfil: 'MECANICO', ativo: true, criadoEm: nowIso() }
-    ],
-    clientes: [
-      { id: cli1, tipoPessoa: 'F', nome: 'Carlos Silva', cpfCnpj: '12345678900', telefone: '(11) 98888-1000', whatsapp: '(11) 98888-1000', email: 'carlos@email.com', endereco: 'Rua A, 10', consentimentoLgpd: true, criadoEm: nowIso() },
-      { id: cli2, tipoPessoa: 'F', nome: 'Mariana Costa', cpfCnpj: '22233344455', telefone: '(11) 97777-2000', whatsapp: '(11) 97777-2000', email: 'mariana@email.com', endereco: 'Rua B, 20', consentimentoLgpd: true, criadoEm: nowIso() }
-    ],
-    veiculos: [
-      { id: vei1, clienteId: cli1, placa: 'ABC1D23', chassi: '', renavam: '', catalogoId: 'toyota-corolla', marca: 'Toyota', modelo: 'Corolla', anoFabricacao: 2019, anoModelo: 2020, cor: 'Prata', combustivel: 'Flex', kmAtual: 65800, origemDados: 'MANUAL', tipoVeiculo: 'AUTOMOVEL', criadoEm: nowIso() },
-      { id: vei2, clienteId: cli2, placa: 'XYZ9A87', chassi: '', renavam: '', catalogoId: 'honda-civic', marca: 'Honda', modelo: 'Civic', anoFabricacao: 2018, anoModelo: 2018, cor: 'Preto', combustivel: 'Flex', kmAtual: 82500, origemDados: 'MANUAL', tipoVeiculo: 'AUTOMOVEL', criadoEm: nowIso() }
-    ],
-    servicos: [
-      { id: serv1, descricao: 'Troca de óleo e filtro', valorPadrao: 120, garantiaDias: 30, comissaoPercentual: 5, ativo: true },
-      { id: serv2, descricao: 'Diagnóstico eletrônico', valorPadrao: 180, garantiaDias: 15, comissaoPercentual: 10, ativo: true }
-    ],
-    pecas: [
-      { id: peca1, sku: 'OLEO-5W30', descricao: 'Óleo 5W30 sintético 1L', custo: 32, precoVenda: 52, estoqueAtual: 12, estoqueMinimo: 5, ativo: true },
-      { id: peca2, sku: 'FILT-OLEO-001', descricao: 'Filtro de óleo', custo: 25, precoVenda: 45, estoqueAtual: 3, estoqueMinimo: 5, ativo: true }
-    ],
-    ordens: [
-      {
-        id: os1,
-        numero: 1001,
-        clienteId: cli1,
-        veiculoId: vei1,
-        status: 'AGUARDANDO_APROVACAO',
-        kmEntrada: 65820,
-        reclamacao: 'Cliente relata barulho na suspensão e solicita revisão geral.',
-        diagnostico: 'Necessário verificar buchas, bieletas e amortecedores.',
-        previsaoEntrega: '',
-        criadoPor: adminId,
-        dataAbertura: nowIso(),
-        dataFechamento: '',
-        servicos: [{ id: uuid(), servicoId: serv2, mecanicoId: mecId, descricao: 'Diagnóstico eletrônico', quantidade: 1, valorUnitario: 180, comissaoPercentual: 10 }],
-        pecas: [],
-        checklist: { entrada: { combustivel: 50, estepe: true, macaco: true, chaveRoda: true, observacoes: 'Veículo com pequenos riscos laterais.', marcacoes: [{ id: uuid(), area: 'Lateral esquerda', tipo: 'Risco', x: 36, y: 44, obs: 'Risco superficial', fotoUrl: '' }], assinatura: '' }, saida: null },
-        garantia: null,
-        aprovadoEm: '',
-        faturadoEm: ''
-      }
-    ],
-    logs: []
-  };
-}
 
 async function loadDb() {
   // Somente Firebase: não permitir fallback local com dados reais, nem seed automático.
@@ -848,41 +769,12 @@ function bindConfig() {
     downloadText(`backup-oficinapro-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(db, null, 2), 'application/json');
   });
 
-  $('#inputImportBackup').addEventListener('change', ev => {
-    const file = ev.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const imported = JSON.parse(reader.result);
-        if (!imported.users || !imported.ordens) throw new Error('Arquivo inválido');
-        db = imported;
-        saveDb();
-        currentUser = db.users.find(u => u.id === db.session) || db.users[0];
-        db.session = currentUser?.id || null;
-        if (db.session) localStorage.setItem(`${STORAGE_KEY}_session`, db.session);
-        saveDb();
-        toast('Backup importado.');
-        showMain();
-      } catch {
-        toast('Arquivo de backup inválido.');
-      }
-    };
-    reader.readAsText(file);
-  });
+  // Importação e restauração da base demo desativadas durante a migração Auth.
+  // Um backup só poderá ser restaurado por processo administrativo auditado.
+  $('#inputImportBackup').disabled = true;
+  $('#btnResetDemo').disabled = true;
+  $('#btnResetDemo').hidden = true;
 
-  $('#btnResetDemo').addEventListener('click', () => {
-    if (confirm('Restaurar a base demo apagará os dados atuais deste ambiente. Continuar?')) {
-      db = demoDb();
-      currentUser = null;
-      db.session = null;
-      localStorage.removeItem(`${STORAGE_KEY}_session`);
-      saveDb();
-      restoreSession();
-      updateStorageStatus();
-      toast('Base demo restaurada.');
-    }
-  });
 }
 
 function renderAll() {
