@@ -642,3 +642,10 @@ tr:hover td{background:#fbfdff}
   .vehicle-preview-pro{grid-template-columns:1fr}
   .vehicle-preview-info{grid-template-columns:1fr}
 }
+
+/* Etapa 15 — galeria de vistoria em ordens de serviço */
+.os-photo-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px;margin-top:14px}
+.os-photo-card{border:1px solid var(--border,#d5dde5);border-radius:12px;padding:9px;display:flex;flex-direction:column;gap:7px;min-width:0;background:var(--surface,#fff)}
+.os-photo-card img{display:block;width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}
+.os-photo-card small{overflow-wrap:anywhere}
+@media(max-width:520px){.os-photo-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}}
