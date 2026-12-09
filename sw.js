@@ -1,10 +1,12 @@
-const CACHE_NAME = 'gestao-oficinas-pro-redesign-v10';
+const CACHE_NAME = 'gestao-oficinas-pro-fotos-etapa15-v11';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './firebase-db.js',
+  './fotos-os.js',
+  './senatran-adapter.js',
   './manifest.json',
   './icon-192.svg',
   './icon-512.svg',
@@ -35,5 +37,7 @@ self.addEventListener('fetch', event => {
     return;
   }
 
+  // Cache somente GET do próprio domínio; não interceptar Firebase Auth/Storage.
+  if (event.request.method !== 'GET' || url.origin !== self.location.origin) return;
   event.respondWith(caches.match(event.request).then(cached => cached || fetch(event.request)));
 });
