@@ -13,6 +13,7 @@ let firestore = null;
 let fb = null;
 let saveQueue = Promise.resolve();
 let lastPersisted = null;
+let writeBlocked = false;
 
 function isPlaceholder(value) {
   return !value || String(value).includes('COLE_AQUI') || String(value).includes('SEU_');
@@ -74,7 +75,8 @@ async function importFirebaseSdk() {
     setDoc: firestoreSdk.setDoc,
     collection: firestoreSdk.collection,
     getDocs: firestoreSdk.getDocs,
-    writeBatch: firestoreSdk.writeBatch
+    writeBatch: firestoreSdk.writeBatch,
+    runTransaction: firestoreSdk.runTransaction
   };
 }
 
@@ -89,6 +91,19 @@ async function commitInBatches(operations) {
     }
     await batch.commit();
   }
+}
+
+function canonical(value) {
+  if(Array.isArray(value)) return value.map(canonical);
+  if(value&&typeof value==='object') {
+    const obj={};
+    for(const k of Object.keys(value).sort()) obj[k]=canonical(value[k]);
+    return obj;
+  }
+  return value;
+}
+function equalData(a,b) {
+  return JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
 }
 
 export const firebaseStore = {
@@ -186,6 +201,7 @@ export const firebaseStore = {
     sortByDateDesc(loaded.logs, 'data');
     sortByDateDesc(loaded.ordens, 'dataAbertura');
     lastPersisted = clone(loaded);
+    writeBlocked = false;
     return loaded;
   },
 
@@ -203,12 +219,13 @@ export const firebaseStore = {
   async saveNow(database) {
     if (!this.enabled) return false;
     if (!lastPersisted) throw new Error('Dados não carregados; gravação bloqueada para evitar perda de informações.');
+    if (writeBlocked) throw new Error('Gravação suspensa: há alterações simultâneas ou falha de persistência. Reabra o aplicativo para atualizar os dados.');
 
     const changes = [];
     const previousConfig = sanitizeForFirestore(lastPersisted.config || {});
     const currentConfig = sanitizeForFirestore(database.config || {});
     if (JSON.stringify(previousConfig) !== JSON.stringify(currentConfig)) {
-      changes.push({type:'set',ref:this.configDoc(),data:currentConfig});
+      changes.push({ref:this.configDoc(),before:previousConfig,after:currentConfig});
     }
     for (const name of DATA_COLLECTIONS) {
       const old = new Map((lastPersisted[name] || [])
@@ -216,14 +233,41 @@ export const firebaseStore = {
         .map(item => [String(item.id),sanitizeForFirestore(item)]));
       for (const item of (database[name] || []).filter(item => item && item.id)) {
         const data = sanitizeForFirestore(item);
-        if (JSON.stringify(old.get(String(item.id))) !== JSON.stringify(data)) {
-          changes.push({type:'set',ref:this.docRef(name,String(item.id)),data});
+        const before = old.get(String(item.id)) ?? null;
+        if (JSON.stringify(before) !== JSON.stringify(data)) {
+          changes.push({ref:this.docRef(name,String(item.id)),before,after:data});
         }
       }
     }
-    await commitInBatches(changes);
-    // As exclusões de registros operacionais exigem API pontual com auditoria.
-    lastPersisted = clone(database);
-    return true;
+    if (!changes.length) return true;
+    // Firestore limita o volume de leituras/escritas por transação.
+    // Falhar com mensagem é mais seguro que salvar apenas parte de um lote.
+    if (changes.length > 100) throw new Error('Muitas alterações simultâneas ('+changes.length+'). Divida o processamento em operações menores.');
+
+    try {
+      await fb.runTransaction(firestore,async tx=>{
+        // Todas as leituras devem acontecer antes de qualquer escrita.
+        const remote = [];
+        for (const change of changes) {
+          const snap = await tx.get(change.ref);
+          remote.push(snap.exists() ? sanitizeForFirestore(snap.data()) : null);
+        }
+        // Não sobrescrever dados alterados no servidor depois de nosso último carregamento.
+        for(let i=0;i<changes.length;i++){
+          const change=changes[i];
+          const expected=change.before;
+          const actual=remote[i];
+          if (!equalData(expected,actual)) {
+            throw new Error('CONFLITO_DE_EDICAO: Outro usuário modificou um registro. Seus dados não foram sobrescritos. Recarregue a página para obter a versão atual.');
+          }
+        }
+        for(const change of changes) tx.set(change.ref,change.after);
+      });
+      lastPersisted = clone(database);
+      return true;
+    } catch(err) {
+      writeBlocked = true;
+      throw err;
+    }
   }
 };
