@@ -4,6 +4,7 @@
    Sem integração SENATRAN nesta versão. Estrutura preparada para API futura. */
 
 import { firebaseStore } from './firebase-db.js';
+import { loginFirebase, restoreFirebase, logoutFirebase } from './auth-firebase.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -29,17 +30,16 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 document.addEventListener('DOMContentLoaded', async () => {
+  $('#loginView')?.classList.remove('hidden');
+  bindGlobalEvents();
+  registerServiceWorker();
+  bindInstallPrompt();
   try {
-    $('#loginView')?.classList.remove('hidden');
-    db = await loadDb();
-    bindGlobalEvents();
-    restoreSession();
-    registerServiceWorker();
-    bindInstallPrompt();
-    updateStorageStatus();
+    const user = await restoreFirebase();
+    if (user) await openAuthenticatedApp(user);
   } catch (err) {
-    console.error(err);
-    toast('Falha ao iniciar a aplicação. Verifique a configuração do Firebase.');
+    console.error('Erro ao restaurar sessão Firebase:', err);
+    toast('Não foi possível recuperar o acesso. Entre novamente.');
   }
 });
 
@@ -735,44 +735,48 @@ function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
   saveDb();
 }
 
-function restoreSession() {
-  const sessionId = firebaseStore.enabled
-    ? localStorage.getItem(`${STORAGE_KEY}_session`)
-    : db.session;
-
-  if (sessionId) {
-    currentUser = db.users.find(u => u.id === sessionId && u.ativo);
-  }
-
-  if (currentUser) {
-    showMain();
-  } else {
-    $('#loginView').classList.remove('hidden');
-    $('#mainView').classList.add('hidden');
-  }
+async function openAuthenticatedApp(firebaseUser) {
+  // Aguarda autenticação no Firebase antes de buscar documentos da oficina.
+  db = await loadDb();
+  const legacy = db.users.find(u => u.email?.toLowerCase() === firebaseUser.email?.toLowerCase() && u.ativo);
+  currentUser = {
+    id: firebaseUser.uid,
+    nome: legacy?.nome || firebaseUser.displayName || firebaseUser.email || 'Usuário',
+    email: firebaseUser.email,
+    perfil: legacy?.perfil || 'OPERADOR',
+    ativo: true
+  };
+  updateStorageStatus();
+  showMain();
 }
 
 function bindGlobalEvents() {
-  $('#loginForm').addEventListener('submit', ev => {
+  $('#loginForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const email = $('#loginEmail').value.trim().toLowerCase();
-    const senha = $('#loginSenha').value;
-    const user = db.users.find(u => u.email.toLowerCase() === email && u.senha === senha && u.ativo);
-    if (!user) return toast('Usuário ou senha inválidos.');
-    currentUser = user;
-    db.session = user.id;
-    localStorage.setItem(`${STORAGE_KEY}_session`, user.id);
-    saveDb();
-    logAction('usuarios', user.id, 'LOGIN', null, { email: user.email });
-    showMain();
+    const btn = $('#loginForm button[type="submit"]');
+    btn.disabled = true;
+    try {
+      const user = await loginFirebase($('#loginEmail').value.trim(), $('#loginSenha').value);
+      await openAuthenticatedApp(user);
+      toast('Login realizado pelo Firebase.');
+    } catch (err) {
+      console.error('Falha no login Firebase:', err);
+      const code = String(err?.code || '');
+      toast(code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')
+        ? 'E-mail ou senha do Firebase inválidos.'
+        : code.includes('operation-not-allowed') ? 'Habilite o provedor Email/Senha no Firebase Authentication.'
+        : 'Falha ao entrar: ' + (err?.message || 'Verifique sua conta Firebase.'));
+    } finally {
+      $('#loginSenha').value = '';
+      btn.disabled = false;
+    }
   });
 
-  $('#btnLogout').addEventListener('click', () => {
-    logAction('usuarios', currentUser?.id, 'LOGOUT', null, null);
+  $('#btnLogout').addEventListener('click', async () => {
+    try { await logoutFirebase(); } catch (err) { return toast('Não foi possível encerrar o login.'); }
     currentUser = null;
-    db.session = null;
+    db = null;
     localStorage.removeItem(`${STORAGE_KEY}_session`);
-    saveDb();
     $('#loginView').classList.remove('hidden');
     $('#mainView').classList.add('hidden');
   });
@@ -934,7 +938,7 @@ function bindConfig() {
       db.session = null;
       localStorage.removeItem(`${STORAGE_KEY}_session`);
       saveDb();
-      restoreSession();
+      toast('Reinicie a sessão após redefinir dados.');
       updateStorageStatus();
       toast('Base demo restaurada.');
     }
