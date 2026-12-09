@@ -27,3 +27,13 @@ export async function logoutFirebase() {
   const {instance,auth}=await client();
   await auth.signOut(instance);
 }
+
+export async function recuperarSenhaFirebase(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+    throw new Error('Informe um e-mail válido para recuperar a senha.');
+  }
+  const { instance, auth } = await client();
+  await auth.sendPasswordResetEmail(instance, clean);
+  return true;
+}
