@@ -7,6 +7,7 @@ import { firebaseStore } from './firebase-db.js';
 import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 import { loginFirebase, restoreFirebase, logoutFirebase } from './auth-firebase.js';
+import { listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -2513,39 +2514,77 @@ function openPecaForm(p = null) {
   });
 }
 
-function renderUsuarios() {
-  const filtro = ($('#filtroUsuario').value || '').toLowerCase();
-  const rows = db.users.filter(u => !filtro || [u.nome,u.email,u.perfil].some(x => String(x||'').toLowerCase().includes(filtro))).map(u => `
-    <tr><td>${escapeHtml(u.nome)}</td><td>${escapeHtml(u.email)}</td><td>${escapeHtml(u.perfil)}</td><td>${u.ativo?'Ativo':'Inativo'}</td><td>${formatDateShort(u.criadoEm)}</td><td class="actions"><button class="btn small" data-edit-usuario="${u.id}">Editar</button><button class="btn small danger" data-del-usuario="${u.id}">Excluir</button></td></tr>`).join('');
-  $('#listaUsuarios').innerHTML = `<table><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th><th>Criado em</th><th>Ações</th></tr></thead><tbody>${rows}</tbody></table>`;
-  $$('[data-edit-usuario]').forEach(b => b.addEventListener('click', () => openUsuarioForm(db.users.find(u=>u.id===b.dataset.editUsuario))));
-  $$('[data-del-usuario]').forEach(b => b.addEventListener('click', () => {
-    if (b.dataset.delUsuario === currentUser.id) return toast('Não é possível excluir o usuário logado.');
-    deleteEntity('users', b.dataset.delUsuario, renderUsuarios, 'usuarios');
-  }));
+async function renderUsuarios() {
+  const table = $('#listaUsuarios');
+  const button = $('#btnNovoUsuario');
+  table.innerHTML = '<p class="hint">Consultando usuários autorizados no Firebase...</p>';
+  button.disabled = true;
+  try {
+    const membros = await listMembros();
+    button.disabled = false;
+    const filtro = ($('#filtroUsuario').value || '').toLowerCase();
+    const rows = membros.filter(u => !filtro || [u.nome,u.email,u.perfil].some(v => String(v||'').toLowerCase().includes(filtro))).map(u => `
+      <tr><td>${escapeHtml(u.nome||'-')}</td><td>${escapeHtml(u.email||'-')}</td><td>${escapeHtml(u.perfil||'-')}</td><td>${u.ativo?'Ativo':'Bloqueado'}</td><td>${formatDateShort(u.criadoEm)}</td>
+      <td class="actions">${u.perfil==='ADMIN'?'Administrador':`<button class="btn small" data-member-id="${escapeHtml(u.uid)}" data-member-active="${u.ativo?'1':'0'}">${u.ativo?'Bloquear':'Reativar'}</button>`}</td></tr>`).join('');
+    table.innerHTML = '<p class="hint">Os acessos são gerenciados pelo Firebase Authentication. O perfil e o bloqueio são controlados pela oficina. As senhas não são armazenadas no Firestore.</p><table><thead><tr><th>Nome</th><th>E-mail/login</th><th>Perfil</th><th>Status</th><th>Cadastrado em</th><th>Ações</th></tr></thead><tbody>'+
+      (rows||'<tr><td colspan="6">Nenhum funcionário cadastrado ou encontrado.</td></tr>')+'</tbody></table>';
+    $$('[data-member-id]',table).forEach(el=>el.addEventListener('click',async()=>{
+      if(!confirm('Confirma alteração do acesso deste funcionário?'))return;
+      el.disabled=true;
+      try{await alterarStatusMembro(el.dataset.memberId,el.dataset.memberActive!=='1');await renderUsuarios();toast('Permissão atualizada.');}
+      catch(err){toast(err.message);el.disabled=false;}
+    }));
+  } catch(err) {
+    table.replaceChildren();
+    const help=document.createElement('p');
+    help.className='hint';
+    help.textContent='Cadastro automático ainda não autorizado: '+(err.message||'Verifique as regras de membros no Firestore.');
+    table.append(help);
+  }
 }
 
-function openUsuarioForm(u = null) {
-  openModal(u ? 'Editar usuário' : 'Novo usuário', `
-    <form id="formUsuario" class="form-grid">
-      <label>Nome<input name="nome" required value="${escapeHtml(u?.nome || '')}"></label>
-      <label>E-mail<input name="email" type="email" required value="${escapeHtml(u?.email || '')}"></label>
-      <label>Senha<input name="senha" type="password" ${u ? '' : 'required'} placeholder="${u ? 'Deixe vazio para manter' : ''}"></label>
+function openUsuarioForm() {
+  openModal('Cadastrar funcionário no Firebase', `
+    <form id="formUsuarioFirebase" class="form-grid">
+      <label>Nome completo<input name="nome" autocomplete="name" required minlength="2"></label>
+      <label>E-mail (será o login)<input name="email" type="email" autocomplete="off" required></label>
       <label>Perfil<select name="perfil">
-        ${['ADMIN','ATENDENTE','MECANICO','FINANCEIRO','GERENTE'].map(p => `<option ${u?.perfil===p?'selected':''}>${p}</option>`).join('')}
+        ${Object.entries(membrosRoles()).map(([key,name])=>`<option value="${key}">${name}</option>`).join('')}
       </select></label>
-      <label><input type="checkbox" name="ativo" ${u?.ativo !== false ? 'checked' : ''}> Ativo</label>
-      <button class="btn primary" type="submit">Salvar</button>
-    </form>`, () => {
-    $('#formUsuario').addEventListener('submit', ev => {
-      ev.preventDefault();
-      const fd = new FormData(ev.target);
-      const obj = { nome: fd.get('nome'), email: fd.get('email'), perfil: fd.get('perfil'), ativo: fd.get('ativo') === 'on' };
-      const senha = fd.get('senha');
-      if (senha) obj.senha = senha;
-      if (u) { const before = JSON.parse(JSON.stringify(u)); Object.assign(u,obj); logAction('usuarios',u.id,'ALTERAR',before,u); }
-      else { obj.id=uuid(); obj.criadoEm=nowIso(); db.users.push(obj); logAction('usuarios',obj.id,'CRIAR',null,obj); }
-      saveDb(); closeModal(); renderAll(); toast('Usuário salvo.');
+      <p class="hint full">A senha inicial forte será criada automaticamente. O funcionário deverá verificar seu e-mail. Não é possível criar outro administrador por esta tela.</p>
+      <button class="btn primary" type="submit">Criar login e gerar senha</button>
+    </form>`,()=>{
+    const form=$('#formUsuarioFirebase');
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();
+      const submit=form.querySelector('button[type="submit"]');
+      submit.disabled=true;
+      const fd=new FormData(form);
+      try{
+        const created=await cadastrarMembro({
+          nome:fd.get('nome'),email:fd.get('email'),perfil:fd.get('perfil')
+        });
+        form.replaceChildren();
+        const explanation=document.createElement('p');
+        explanation.textContent='Conta criada no Authentication e vinculada à oficina. Copie a senha inicial agora: ela não ficará armazenada no sistema.';
+        const email=document.createElement('p');
+        const strong=document.createElement('strong');strong.textContent='Login: '+created.email;
+        email.append(strong);
+        const password=document.createElement('input');
+        password.readOnly=true;password.value=created.senhaInicial;
+        password.setAttribute('aria-label','Senha inicial do novo usuário');
+        const copy=document.createElement('button');copy.className='btn';copy.type='button';copy.textContent='Copiar login e senha';
+        copy.addEventListener('click',()=>{
+          const value='Login: '+created.email+'\nSenha inicial: '+created.senhaInicial;
+          if(navigator.clipboard?.writeText)navigator.clipboard.writeText(value).then(()=>toast('Dados copiados. Envie em canal privado.')).catch(()=>toast('Selecione a senha e copie manualmente.'));
+          else{password.select();document.execCommand('copy');toast('Copie os dados de acesso.');}
+        });
+        const verification=document.createElement('p');
+        verification.className='hint';
+        verification.textContent=created.emailEnviado?'Mensagem de verificação enviada ao endereço informado.':'A conta foi criada, mas o envio do e-mail de verificação falhou. Oriente o usuário a verificar o endereço antes de acessar.';
+        form.append(explanation,email,password,copy,verification);
+        renderUsuarios();
+      }catch(err){toast(err.message||'Falha ao cadastrar usuário.');submit.disabled=false;}
     });
   });
 }
