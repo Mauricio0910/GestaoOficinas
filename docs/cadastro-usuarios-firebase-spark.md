@@ -36,13 +36,21 @@ Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/da
    - `criadoPor` (string): o mesmo UID
 5. Salve e confirme que o documento aparece em `oficinas/oficina_demo/membros/SEU_UID`.
 
-### 3. Publicar regras completas e restritivas
-Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/rules substitua **todo** o conteúdo pela versão de `firebase/firestore.membros-staging.rules`, **substituindo antes** `COLE_AQUI_UID_ADMIN_ATUAL` pelo seu UID. Não acrescente as novas regras às antigas: a regra recursiva antiga permitia/permite acesso por UID apenas e as permissões são agregadas (OR).
+### 3. Testar e publicar o código do cadastro
 
-**Não use as regras até a branch e o banco estarem prontos**, pois a versão antiga ainda usa a coleção legada. Teste a leitura e a escrita com o simulador de regras ou Firebase Emulator antes da mudança.
+Após criar o documento do administrador, o novo código pode ser publicado por merge do PR #2 em `main`, com os testes passando. A versão nova valida o vínculo do administrador; sem esse documento o login será impedido. Faça backup antes.
 
-### 4. Publicar o código
-Somente após testar regras e login, integrar o PR na `main`. A aba `Usuários` passa a administrar os membros. Teste primeiro com uma conta secundária sua de e-mail verificado, criada pelo formulário, antes de cadastrar funcionários reais.
+Sob a regra atual restrita ao UID do administrador, **somente o administrador seguirá conseguindo acessar os dados**. Os novos funcionários poderão ser criados no Authentication, mas só terão acesso ao sistema depois da publicação das regras da etapa 4.
+
+### 4. Publicar regras completas e restritivas
+
+Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/rules substitua **todo** o conteúdo pela versão de `firebase/firestore.membros-staging.rules`, **substituindo antes** `COLE_AQUI_UID_ADMIN_ATUAL` pelo seu UID. Não acrescente as novas regras às antigas: as permissões são agregadas (OR).
+
+**Publicar apenas depois de atualizar o código da `main`**. A aplicação antiga ainda grava documentos da coleção `users` e falharia com a regra nova. O ambiente de homologação deve validar usuários por papel antes da liberação geral.
+
+### 5. Testar com um funcionário
+
+Entre em Usuários → Criar login e gerar senha. Use inicialmente um e-mail de teste seu, diferente do administrador, para testar com segurança. A conta deverá receber o e-mail de verificação, aparecer em `membros/{uid}` e conseguir acesso após verificar o endereço.
 
 ## Atenção aos limites de segurança
 
