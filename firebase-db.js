@@ -5,7 +5,8 @@ import {
 } from './firebase-config.js';
 
 const SDK_VERSION = '12.14.0';
-const DATA_COLLECTIONS = ['users', 'clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
+// Não ler nem regravar a coleção users legada: contém senhas em texto claro.
+const DATA_COLLECTIONS = ['clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
 
 let firebaseApp = null;
 let firestore = null;
@@ -124,10 +125,7 @@ export const firebaseStore = {
     const configSnapshot = await fb.getDoc(this.configDoc());
 
     if (!configSnapshot.exists()) {
-      const seed = clone(seedDatabase);
-      seed.session = null;
-      await this.saveNow(seed);
-      return seed;
+      throw new Error('Configuração da oficina ausente. Implantação inicial deve ser autorizada e executada separadamente.');
     }
 
     const loaded = {
@@ -191,14 +189,8 @@ export const firebaseStore = {
         });
       }
 
-      for (const id of existingIds) {
-        if (!desired.has(id)) {
-          operations.push({
-            type: 'delete',
-            ref: this.docRef(name, id)
-          });
-        }
-      }
+      // Migração de segurança: nunca excluir documentos por ausência no snapshot local.
+      // Exclusões precisam ser operações pontuais auditadas após refatoração do módulo.
 
       await commitInBatches(operations);
     }
