@@ -858,41 +858,16 @@ function bindConfig() {
     downloadText(`backup-oficinapro-${new Date().toISOString().slice(0,10)}.json`, JSON.stringify(db, null, 2), 'application/json');
   });
 
-  $('#inputImportBackup').addEventListener('change', ev => {
-    const file = ev.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      try {
-        const imported = JSON.parse(reader.result);
-        if (!imported.users || !imported.ordens) throw new Error('Arquivo inválido');
-        db = imported;
-        saveDb();
-        currentUser = db.users.find(u => u.id === db.session) || db.users[0];
-        db.session = currentUser?.id || null;
-        if (db.session) localStorage.setItem(`${STORAGE_KEY}_session`, db.session);
-        saveDb();
-        toast('Backup importado.');
-        showMain();
-      } catch {
-        toast('Arquivo de backup inválido.');
-      }
-    };
-    reader.readAsText(file);
-  });
+  // Importação manual por navegador e restauração da demo bloqueadas.
+  // A migração de contas requer backup e fluxo administrativo auditado.
+  const importBackup = $('#inputImportBackup');
+  if (importBackup) importBackup.disabled = true;
+  const resetDemo = $('#btnResetDemo');
+  if (resetDemo) {
+    resetDemo.disabled = true;
+    resetDemo.hidden = true;
+  }
 
-  $('#btnResetDemo').addEventListener('click', () => {
-    if (confirm('Restaurar a base demo apagará os dados atuais deste ambiente. Continuar?')) {
-      db = demoDb();
-      currentUser = null;
-      db.session = null;
-      localStorage.removeItem(`${STORAGE_KEY}_session`);
-      saveDb();
-      toast('Reinicie a sessão após redefinir dados.');
-      updateStorageStatus();
-      toast('Base demo restaurada.');
-    }
-  });
 }
 
 function renderAll() {
