@@ -615,13 +615,38 @@ function saveDb() {
     const snapshot = JSON.parse(JSON.stringify({ ...db, session: null }));
     // Evita manter uma cópia nova dos dados de clientes em cache local.
     return firebaseStore.save(snapshot).catch(err => {
-      console.error(err);
-      toast('Não foi possível salvar no Firebase. Alterações mantidas no cache local.');
+      console.error('Falha ao gravar dados da oficina:', err);
+      const message = String(err?.message || '');
+      const critical = message.includes('CONFLITO_DE_EDICAO') || message.includes('Gravação suspensa');
+      const notice = critical
+        ? 'Conflito de edição: outra pessoa alterou dados nesta oficina. Não foi gravado. Recarregue o sistema para obter os dados atuais.'
+        : 'Falha ao salvar dados no Firestore. Não continue editando até recuperar a conexão e atualizar a página.';
+      toast(notice);
+      exibirErroPersistencia(notice);
       return false;
     });
   }
 
   return Promise.reject(new Error('Banco de dados remoto não disponível.'));
+}
+
+function exibirErroPersistencia(message) {
+  let element = document.getElementById('erroPersistencia');
+  if (!element) {
+    element = document.createElement('div');
+    element.id = 'erroPersistencia';
+    element.setAttribute('role','alert');
+    element.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;z-index:99999;background:#7f1d1d;color:white;border-radius:12px;padding:14px 18px;box-shadow:0 8px 30px #0004';
+    document.body.appendChild(element);
+  }
+  element.textContent = message + ' Use o botão Recarregar para obter a versão mais recente.';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Recarregar agora';
+  button.className = 'btn';
+  button.style.marginLeft = '12px';
+  button.addEventListener('click',()=>window.location.reload());
+  element.appendChild(button);
 }
 
 async function persistDb() {
