@@ -5,12 +5,14 @@ import {
 } from './firebase-config.js';
 
 const SDK_VERSION = '12.14.0';
-const DATA_COLLECTIONS = ['users', 'clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
+// Usuários de Authentication são geridos separadamente; nunca gravar usuários legados com senhas.
+const DATA_COLLECTIONS = ['clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
 
 let firebaseApp = null;
 let firestore = null;
 let fb = null;
 let saveQueue = Promise.resolve();
+let lastPersisted = null;
 
 function isPlaceholder(value) {
   return !value || String(value).includes('COLE_AQUI') || String(value).includes('SEU_');
@@ -126,10 +128,7 @@ export const firebaseStore = {
     const configSnapshot = await fb.getDoc(this.configDoc());
 
     if (!configSnapshot.exists()) {
-      const seed = clone(seedDatabase);
-      seed.session = null;
-      await this.saveNow(seed);
-      return seed;
+      throw new Error('A oficina não tem configuração no Firestore. Criação automática de dados demo bloqueada.');
     }
 
     const loaded = {
@@ -153,9 +152,28 @@ export const firebaseStore = {
       loaded[name] = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     }
 
+    // Vínculos autenticados substituem a gestão insegura de senhas no Firestore.
+    const memberSnapshot = await fb.getDocs(this.collectionRef('membros'));
+    const membros = memberSnapshot.docs.map(doc => {
+      const { nome, email, perfil, ativo, criadoEm } = doc.data();
+      return { id:doc.id, nome, email, perfil, ativo, criadoEm };
+    });
+    // Preserva os IDs antigos dos mecânicos apenas para o administrador
+    // migrar referências históricas. NUNCA traz o campo senha ao app.
+    let historicos = [];
+    try {
+      const legacy = await fb.getDocs(this.collectionRef('users'));
+      historicos = legacy.docs.map(doc => {
+        const { senha, ...dados } = doc.data();
+        return { ...dados, id:doc.id };
+      });
+    } catch (err) {
+      if (err?.code !== 'permission-denied') throw err;
+    }
+    loaded.users = historicos.concat(membros.filter(user => !historicos.some(old => old.id === user.id)));
     sortByDateDesc(loaded.logs, 'data');
     sortByDateDesc(loaded.ordens, 'dataAbertura');
-
+    lastPersisted = clone(loaded);
     return loaded;
   },
 
@@ -172,32 +190,28 @@ export const firebaseStore = {
 
   async saveNow(database) {
     if (!this.enabled) return false;
+    if (!lastPersisted) throw new Error('Dados não carregados; gravação bloqueada para evitar perda de informações.');
 
-    await fb.setDoc(this.configDoc(), sanitizeForFirestore(database.config || {}));
-
-    for (const name of DATA_COLLECTIONS) {
-      const desired = new Map((database[name] || [])
-        .filter(item => item && item.id)
-        .map(item => [String(item.id), item]));
-
-      const existingSnapshot = await fb.getDocs(this.collectionRef(name));
-      const existingIds = new Set(existingSnapshot.docs.map(doc => doc.id));
-
-      const operations = [];
-
-      for (const [id, item] of desired.entries()) {
-        operations.push({
-          type: 'set',
-          ref: this.docRef(name, id),
-          data: sanitizeForFirestore(item)
-        });
-      }
-
-      // Exclusões em massa desativadas até migração para operações granulares.
-
-      await commitInBatches(operations);
+    const changes = [];
+    const previousConfig = sanitizeForFirestore(lastPersisted.config || {});
+    const currentConfig = sanitizeForFirestore(database.config || {});
+    if (JSON.stringify(previousConfig) !== JSON.stringify(currentConfig)) {
+      changes.push({type:'set',ref:this.configDoc(),data:currentConfig});
     }
-
+    for (const name of DATA_COLLECTIONS) {
+      const old = new Map((lastPersisted[name] || [])
+        .filter(item => item && item.id)
+        .map(item => [String(item.id),sanitizeForFirestore(item)]));
+      for (const item of (database[name] || []).filter(item => item && item.id)) {
+        const data = sanitizeForFirestore(item);
+        if (JSON.stringify(old.get(String(item.id))) !== JSON.stringify(data)) {
+          changes.push({type:'set',ref:this.docRef(name,String(item.id)),data});
+        }
+      }
+    }
+    await commitInBatches(changes);
+    // As exclusões de registros operacionais exigem API pontual com auditoria.
+    lastPersisted = clone(database);
     return true;
   }
 };

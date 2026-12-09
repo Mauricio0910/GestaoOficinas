@@ -1,0 +1,122 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // O ADMIN foi criado uma única vez via console e é imutável pelo app.
+    function membroExiste(oficinaId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/oficinas/$(oficinaId)/membros/$(request.auth.uid));
+    }
+    function vinculo(oficinaId) {
+      return get(/databases/$(database)/documents/oficinas/$(oficinaId)/membros/$(request.auth.uid)).data;
+    }
+    function administrador(oficinaId) {
+      return membroExiste(oficinaId)
+        && vinculo(oficinaId).ativo == true
+        && vinculo(oficinaId).perfil == 'ADMIN';
+    }
+    function autorizado(oficinaId) {
+      return membroExiste(oficinaId)
+        && vinculo(oficinaId).ativo == true
+        && (administrador(oficinaId) || request.auth.token.email_verified == true);
+    }
+    function gestor(oficinaId) {
+      return autorizado(oficinaId)
+        && vinculo(oficinaId).perfil in ['ADMIN','GESTOR'];
+    }
+    function operacional(oficinaId) {
+      return autorizado(oficinaId)
+        && vinculo(oficinaId).perfil in ['ADMIN','GESTOR','MECANICO','ATENDENTE'];
+    }
+
+    // Contas e perfis dentro da oficina. Não contêm senhas.
+    match /oficinas/{oficinaId}/membros/{uid} {
+      allow get: if autorizado(oficinaId) && (request.auth.uid == uid || gestor(oficinaId));
+      allow list: if gestor(oficinaId);
+      allow create: if administrador(oficinaId)
+        && request.resource.data.keys().hasOnly([
+          'nome', 'email', 'perfil', 'ativo', 'criadoEm', 'criadoPor'
+        ])
+        && request.resource.data.nome is string
+        && request.resource.data.nome.size() >= 2
+        && request.resource.data.email is string
+        && request.resource.data.ativo == true
+        && request.resource.data.criadoPor == request.auth.uid
+        && request.resource.data.perfil in ['GESTOR','MECANICO','ATENDENTE','FINANCEIRO'];
+      allow update: if administrador(oficinaId)
+        && resource.data.perfil != 'ADMIN'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ativo'])
+        && request.resource.data.ativo is bool;
+      allow delete: if false;
+    }
+
+    match /oficinas/{oficinaId}/meta/{id} {
+      allow read: if autorizado(oficinaId);
+      allow create, update: if gestor(oficinaId);
+      allow delete: if false;
+    }
+
+    // Coleção legada contém senhas em texto simples.
+    // Somente o proprietário pode ler para migrar, ninguém pode gravar.
+    match /oficinas/{oficinaId}/users/{id} {
+      allow read: if administrador(oficinaId);
+      allow write: if false;
+    }
+
+    // Não adicionar regras genéricas recursivas que liberem /users.
+    match /oficinas/{oficinaId}/{colecao}/{id} {
+      allow read: if autorizado(oficinaId)
+        && colecao in [
+          'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
+          'logs', 'catalogoVeiculos', 'catalogoPartes',
+          'catalogoPecas', 'servicosCatalogo'
+        ];
+
+      allow create, update: if operacional(oficinaId)
+        && colecao in [
+          'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
+          'catalogoVeiculos', 'catalogoPartes',
+          'catalogoPecas', 'servicosCatalogo'
+        ];
+      allow delete: if gestor(oficinaId)
+        && colecao in [
+          'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
+          'catalogoVeiculos', 'catalogoPartes',
+          'catalogoPecas', 'servicosCatalogo'
+        ];
+    }
+
+    // Log de auditoria: inserir registros com o próprio UID, nunca reescrever.
+    match /oficinas/{oficinaId}/logs/{id} {
+      allow read: if autorizado(oficinaId);
+      allow create: if autorizado(oficinaId)
+        && request.resource.data.usuarioId == request.auth.uid
+        && request.resource.data.id == id;
+      allow update, delete: if false;
+    }
+
+    // Fotos comprimidas em documentos Firestore Spark.
+    match /oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId} {
+      allow read: if autorizado(oficinaId);
+      allow create: if operacional(oficinaId)
+        && request.resource.data.keys().hasOnly([
+          'imagem', 'categoria', 'criadoEm', 'autorUid', 'tipo', 'versao'
+        ])
+        && request.resource.data.imagem is string
+        && request.resource.data.imagem.size() <= 163840
+        && request.resource.data.imagem.matches(
+          'data:image/jpeg;base64,[A-Za-z0-9+/=]+'
+        )
+        && request.resource.data.categoria in ['Entrada','Avaria','Execucao','Saida']
+        && request.resource.data.autorUid == request.auth.uid
+        && request.resource.data.tipo == 'image/jpeg'
+        && request.resource.data.versao == 1
+        && request.resource.data.criadoEm is string;
+      allow update: if false;
+      allow delete: if gestor(oficinaId)
+        || (operacional(oficinaId)
+          && resource.data.autorUid == request.auth.uid);
+    }
+  }
+}
