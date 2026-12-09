@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gestao-oficinas-pro-redesign-v10';
+const CACHE_NAME = 'gestao-oficinas-pro-login-clean-v11';
 const ASSETS = [
   './',
   './index.html',
