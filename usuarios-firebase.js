@@ -39,6 +39,15 @@ function randomPassword(){
  }
  return chars.join('');
 }
+export async function meuVinculo(){
+ const s=await services();
+ const user=s.primaryAuth.currentUser;
+ if(!user)throw Error('Sessão Firebase encerrada.');
+ const snap=await s.fs.getDoc(memberRef(s,user.uid));
+ if(!snap.exists()||snap.data().ativo!==true)throw Error('Seu acesso não está vinculado à oficina ou foi bloqueado.');
+ return {uid:user.uid,...snap.data()};
+}
+
 export async function listMembros(){
  const s=await administrator();
  const snap=await s.fs.getDocs(collectionRef(s));
