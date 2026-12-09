@@ -22,6 +22,8 @@ jobs:
           node --check app.js
           node --check auth-firebase.js
           node --check usuarios-firebase.js
+          node --check firebase-db.js
+          node --check resgate-login.js
           node --check sw.js
       - name: Checar fluxo de recuperacao
         run: |
@@ -36,6 +38,10 @@ jobs:
           assert(html.includes('id="loginMensagem"'),'Mensagens de login precisam existir');
           assert(app.includes('recuperarSenhaFirebase(email)'),'Recuperação precisa chamar Firebase');
           assert(app.includes('authCompleted = true'),'Login precisa separar autenticação das permissões');
-          assert(html.includes('app.js?v=15.7'),'HTML precisa atualizar app');
+          assert(html.includes('app.js?v=15.8'),'HTML precisa atualizar app');
+          assert(html.includes('resgate-login.js?v=15.8'),'HTML precisa carregar resgate');
+          assert(app.includes('window.__gestaoLoginInitialized = true'),'App deve sinalizar pronto');
+          const db=readFileSync('firebase-db.js','utf8');
+          assert(db.includes('myMembership = await fb.getDoc'),'Cada usuário deve ler apenas seu vínculo');
           console.log('Validações de recuperação concluídas');
           NODE
