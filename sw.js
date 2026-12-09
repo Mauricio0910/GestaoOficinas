@@ -1,7 +1,7 @@
-const CACHE_NAME = 'gestao-oficinas-production-v15-5-camera';
+const CACHE_NAME = 'gestao-oficinas-pro-users-v15-6';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js',
-  './auth-firebase.js', './firebase-db.js', './fotos-os.js', './senatran-adapter.js',
+  './auth-firebase.js', './usuarios-firebase.js', './firebase-db.js', './fotos-os.js', './senatran-adapter.js',
   './manifest.json', './icon-192.svg', './icon-512.svg',
   './data/vehicle-catalog.sample.json', './data/inspection-catalog.sample.json',
   './assets/vehicles/automovel.png', './assets/vehicles/suv.png',
