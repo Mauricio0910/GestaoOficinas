@@ -2,7 +2,7 @@
 
 ## Situação
 
-Implementação preparada na branch `feature/cadastro-usuarios-firebase-20261209`. NÃO publique a branch antes da mudança coordenada das regras e homologação.
+Implementação preparada na branch `feature/cadastro-usuarios-firebase-20261209`. A versão principal pode ser atualizada após a criação do membro ADMIN; o uso por outros funcionários depende das regras de autorização e dos testes por perfil.
 
 O administrador poderá informar **nome, e-mail/login e perfil**, clicar em **Criar login e gerar senha**, copiar uma senha aleatória inicial e orientar o funcionário a verificar o e-mail. Não há instalação no Windows 7, nem Cloud Functions pagas.
 
@@ -14,7 +14,7 @@ O administrador poderá informar **nome, e-mail/login e perfil**, clicar em **Cr
 - A senha inicial é mostrada apenas uma vez e não é armazenada no Firestore nem em logs. Envie-a em canal privado. A alteração posterior deve ser feita pelo usuário com a recuperação de senha do Firebase.
 - E-mail de verificação é enviado pelo Firebase. Se houver falha, informe ao funcionário e execute recuperação/verificação antes de autorizar uso.
 - Administrador pode bloquear/reativar o acesso mudando `ativo` na associação. Isso **não exclui** a conta Firebase Authentication, apenas bloqueia o uso dos dados com regras do Firestore.
-- Ninguém além do proprietário do projeto poderá criar outro ADMIN por este fluxo. Os novos perfis são GESTOR, ATENDENTE, MECANICO e FINANCEIRO.
+- A tela não permite criar novos administradores; novos perfis são subordinados ao membro ADMIN já criado no Firestore. Os novos perfis são GESTOR, ATENDENTE, MECANICO e FINANCEIRO.
 
 ## Preparação uma única vez — sem Cloud Shell
 
@@ -44,7 +44,7 @@ Sob a regra atual restrita ao UID do administrador, **somente o administrador se
 
 ### 4. Publicar regras completas e restritivas
 
-Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/rules substitua **todo** o conteúdo pela versão de `firebase/firestore.membros-staging.rules`, **substituindo antes** `COLE_AQUI_UID_ADMIN_ATUAL` pelo seu UID. Não acrescente as novas regras às antigas: as permissões são agregadas (OR).
+Em https://console.firebase.google.com/project/gestaooficinas-9f93b/firestore/rules substitua **todo** o conteúdo pela versão de `firebase/firestore.membros-staging.rules`. **A regra agora identifica o ADMIN pelo documento `membros/UID` que já foi cadastrado, sem colar UID no código.** Não acrescente as novas regras às antigas: as permissões são agregadas (OR).
 
 **Publicar apenas depois de atualizar o código da `main`**. A aplicação antiga ainda grava documentos da coleção `users` e falharia com a regra nova. O ambiente de homologação deve validar usuários por papel antes da liberação geral.
 
