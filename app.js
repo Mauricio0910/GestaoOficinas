@@ -4,6 +4,7 @@
    Sem integração SENATRAN nesta versão. Estrutura preparada para API futura. */
 
 import { firebaseStore } from './firebase-db.js';
+import { loginFirebase, restoreFirebaseAuth, logoutFirebase } from './auth-firebase.js';
 import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 
@@ -31,17 +32,16 @@ const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 
 document.addEventListener('DOMContentLoaded', async () => {
+  $('#loginView')?.classList.remove('hidden');
+  bindGlobalEvents();
+  registerServiceWorker();
+  bindInstallPrompt();
   try {
-    $('#loginView')?.classList.remove('hidden');
-    db = await loadDb();
-    bindGlobalEvents();
-    restoreSession();
-    registerServiceWorker();
-    bindInstallPrompt();
-    updateStorageStatus();
+    const usuario = await restoreFirebaseAuth();
+    if (usuario) await iniciarSessaoFirebase(usuario);
   } catch (err) {
-    console.error(err);
-    toast('Falha ao iniciar a aplicação. Verifique a configuração do Firebase.');
+    console.error('Sessão Firebase não autorizada:', err);
+    toast(err.message || 'Faça login no Firebase Authentication.');
   }
 });
 
@@ -737,44 +737,40 @@ function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
   saveDb();
 }
 
-function restoreSession() {
-  const sessionId = firebaseStore.enabled
-    ? localStorage.getItem(`${STORAGE_KEY}_session`)
-    : db.session;
-
-  if (sessionId) {
-    currentUser = db.users.find(u => u.id === sessionId && u.ativo);
-  }
-
-  if (currentUser) {
-    showMain();
-  } else {
-    $('#loginView').classList.remove('hidden');
-    $('#mainView').classList.add('hidden');
-  }
+async function iniciarSessaoFirebase(usuario) {
+  // Firestore só pode ser consultado após token e vínculo da oficina validados.
+  const loaded = await loadDb();
+  db = loaded;
+  currentUser = {id: usuario.uid, ...usuario};
+  // A coleção de usuários legados não autoriza login.
+  // O usuário autenticado fica disponível para identificação de ações.
+  if (!db.users.some(u=>u.id===usuario.uid)) db.users.push({id:usuario.uid,nome:usuario.nome,email:usuario.email,perfil:usuario.perfil,ativo:true});
+  updateStorageStatus();
+  showMain();
 }
 
 function bindGlobalEvents() {
-  $('#loginForm').addEventListener('submit', ev => {
+  $('#loginForm').addEventListener('submit', async ev => {
     ev.preventDefault();
-    const email = $('#loginEmail').value.trim().toLowerCase();
-    const senha = $('#loginSenha').value;
-    const user = db.users.find(u => u.email.toLowerCase() === email && u.senha === senha && u.ativo);
-    if (!user) return toast('Usuário ou senha inválidos.');
-    currentUser = user;
-    db.session = user.id;
-    localStorage.setItem(`${STORAGE_KEY}_session`, user.id);
-    saveDb();
-    logAction('usuarios', user.id, 'LOGIN', null, { email: user.email });
-    showMain();
+    const botao = $('#loginForm button[type="submit"]');
+    botao.disabled = true;
+    try {
+      const user = await loginFirebase($('#loginEmail').value.trim(), $('#loginSenha').value);
+      await iniciarSessaoFirebase(user);
+      toast('Acesso autorizado pelo Firebase.');
+    } catch(err) {
+      console.error('Falha na autenticação:', err);
+      toast(err.message || 'Falha de autenticação Firebase.');
+    } finally { botao.disabled = false; $('#loginSenha').value = ''; }
   });
 
-  $('#btnLogout').addEventListener('click', () => {
-    logAction('usuarios', currentUser?.id, 'LOGOUT', null, null);
+  $('#btnLogout').addEventListener('click', async () => {
+    try { await logoutFirebase(); }
+    catch (err) { toast('Não foi possível encerrar a sessão.'); return; }
     currentUser = null;
-    db.session = null;
+    db = null;
     localStorage.removeItem(`${STORAGE_KEY}_session`);
-    saveDb();
+    localStorage.removeItem(`${STORAGE_KEY}_cache`);
     $('#loginView').classList.remove('hidden');
     $('#mainView').classList.add('hidden');
   });
