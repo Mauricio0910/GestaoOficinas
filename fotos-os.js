@@ -1,51 +1,150 @@
-import {firebaseConfig,FIREBASE_TENANT_ID} from './firebase-config.js';
-const VERSION='12.14.0', LIMIT=5*1024*1024;
-let sdk=null, urls=[];
-async function init(){
- if(sdk)return sdk;
- const [a,b,c]=await Promise.all(['firebase-app','firebase-auth','firebase-storage'].map(n=>import('https://www.gstatic.com/firebasejs/'+VERSION+'/'+n+'.js')));
- const app=a.getApps().length?a.getApp():a.initializeApp(firebaseConfig);
- return sdk={auth:b,storage:c,user:b.getAuth(app),bucket:c.getStorage(app)};
+// Fotografias de OS no Firestore Spark (sem Cloud Storage).
+// Cada imagem comprimida é um documento próprio. Uso condicionado às regras seguras.
+import { firebaseConfig, FIREBASE_TENANT_ID } from './firebase-config.js';
+
+const SDK = '12.14.0';
+const MAX_INPUT = 8 * 1024 * 1024;
+const MAX_DATA_URL = 160 * 1024; // texto/base64 por foto, abaixo do limite de 1 MiB do documento
+const MAX_PHOTOS = 6;
+const MIME_ALLOWED = ['image/jpeg', 'image/png', 'image/webp'];
+let services = null;
+
+async function getServices() {
+  if (services) return services;
+  const [app, auth, fs] = await Promise.all([
+    import('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-auth.js'),
+    import('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-firestore.js')
+  ]);
+  const instance = app.getApps().length ? app.getApp() : app.initializeApp(firebaseConfig);
+  services = { auth, fs, authInstance: auth.getAuth(instance), db: fs.getFirestore(instance) };
+  return services;
 }
-function safe(v){return String(v).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,120)}
-function status(el,msg){el.querySelector('[data-message]').textContent=msg}
-async function permitted(){
- const m=await init(),u=m.user.currentUser;
- if(!u||!u.emailVerified)throw Error('Entre com usuário Firebase de e-mail verificado.');
- const claims=(await u.getIdTokenResult()).claims;
- if(claims.oficinaId!==FIREBASE_TENANT_ID||!['admin','gestor','tecnico'].includes(claims.oficinaRole))throw Error('Usuário não autorizado nesta oficina.');
- return m;
+
+async function authorized() {
+  const svc = await getServices();
+  const user = svc.authInstance.currentUser;
+  if (!user || !user.emailVerified) throw new Error('Faça login com e-mail Firebase verificado.');
+  const token = await user.getIdTokenResult();
+  if (token.claims.oficinaId !== FIREBASE_TENANT_ID ||
+      !['admin', 'gestor', 'tecnico'].includes(token.claims.oficinaRole)) {
+    throw new Error('Sua conta não está autorizada para fotos desta oficina.');
+  }
+  return svc;
 }
-async function refresh(id,el){
- const m=await permitted(),dir=m.storage.ref(m.bucket,'oficinas/'+safe(FIREBASE_TENANT_ID)+'/ordens/'+safe(id)+'/fotos');
- const photos=(await m.storage.listAll(dir)).items;
- urls.forEach(URL.revokeObjectURL);urls=[];
- const area=el.querySelector('[data-gallery]');area.replaceChildren();
- for(const f of photos){
-  const meta=await m.storage.getMetadata(f),blob=await m.storage.getBlob(f),url=URL.createObjectURL(blob);urls.push(url);
-  const card=document.createElement('div');card.className='os-photo-card';
-  const img=document.createElement('img');img.src=url;img.loading='lazy';img.alt='Foto de vistoria';
-  const desc=document.createElement('small');desc.textContent=(meta.customMetadata?.categoria||'Foto')+' · '+new Date(meta.timeCreated).toLocaleString('pt-BR');
-  const del=document.createElement('button');del.type='button';del.className='btn small danger';del.textContent='Excluir';
-  del.onclick=async()=>{if(!confirm('Excluir fotografia?'))return;try{await m.storage.deleteObject(f);await refresh(id,el)}catch(e){status(el,e.message)}};
-  card.append(img,desc,del);area.append(card);
- }
- status(el,photos.length+' fotografia(s) nesta OS.');
- return photos.length;
+
+function message(root, value) {
+  const target = root.querySelector('[data-photo-message]');
+  if (target) target.textContent = value;
 }
-export async function mountFotosOS(id,el){
- el.innerHTML='<article class="card"><h3>Fotos e vistoria</h3><p class="hint">Imagens privadas no Firebase Storage. Faça login com usuário Firebase autorizado.</p><form data-login class="form-grid"><label>E-mail Firebase<input type="email" name="email" required autocomplete="username"></label><label>Senha Firebase<input type="password" name="password" required autocomplete="current-password"></label><button type="submit" class="btn">Autorizar fotos</button></form><form data-upload class="form-grid" hidden><label>Etapa<select name="categoria"><option>Entrada</option><option>Avaria</option><option>Execucao</option><option>Saida</option></select></label><label>Fotografia<input type="file" name="imagem" accept="image/jpeg,image/png,image/webp" capture="environment" required></label><button type="submit" class="btn primary">Salvar fotografia</button></form><p role="status" data-message></p><div class="os-photo-grid" data-gallery></div></article>';
- const login=el.querySelector('[data-login]'),upload=el.querySelector('[data-upload]');
- const ready=async()=>{await permitted();login.hidden=true;upload.hidden=false;await refresh(id,el)};
- login.onsubmit=async ev=>{ev.preventDefault();try{const m=await init(),fd=new FormData(login);await m.auth.signInWithEmailAndPassword(m.user,String(fd.get('email')),String(fd.get('password')));await ready()}catch(e){status(el,e.message)}finally{login.reset()}};
- upload.onsubmit=async ev=>{ev.preventDefault();const button=upload.querySelector('button');button.disabled=true;try{
-  const m=await permitted(),fd=new FormData(upload),file=fd.get('imagem');
-  if(!(file instanceof File)||!['image/jpeg','image/png','image/webp'].includes(file.type)||file.size===0||file.size>LIMIT)throw Error('Use JPG/PNG/WebP de até 5 MB.');
-  const dir='oficinas/'+safe(FIREBASE_TENANT_ID)+'/ordens/'+safe(id)+'/fotos/';
-  const old=await m.storage.listAll(m.storage.ref(m.bucket,dir));
-  if(old.items.length>=20)throw Error('Limite recomendado de 20 fotografias atingido.');
-  await m.storage.uploadBytes(m.storage.ref(m.bucket,dir+crypto.randomUUID()),file,{contentType:file.type,customMetadata:{categoria:String(fd.get('categoria')),ordem:String(id)}});
-  upload.reset();await refresh(id,el)
- }catch(e){status(el,e.message)}finally{button.disabled=false}};
- try{await ready()}catch(e){status(el,e.message)}
+
+function photoCollection(svc, osId) {
+  return svc.fs.collection(svc.db, 'oficinas', FIREBASE_TENANT_ID, 'ordens', String(osId), 'fotos');
+}
+
+async function compress(file) {
+  if (!(file instanceof File) || !MIME_ALLOWED.includes(file.type) || !file.size || file.size > MAX_INPUT) {
+    throw new Error('Selecione uma foto JPG, PNG ou WebP com até 8 MB.');
+  }
+  let bmp;
+  try { bmp = await createImageBitmap(file); }
+  catch { throw new Error('Não foi possível abrir a fotografia selecionada.'); }
+  try {
+    const maxSide = 960, ratio = Math.min(1, maxSide / Math.max(bmp.width, bmp.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * ratio));
+    canvas.height = Math.max(1, Math.round(bmp.height * ratio));
+    const ctx = canvas.getContext('2d', { alpha: false });
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.75, 0.62, 0.5, 0.4, 0.3]) {
+      const result = canvas.toDataURL('image/jpeg', quality);
+      if (result.length <= MAX_DATA_URL) return result;
+    }
+    throw new Error('Imagem muito complexa. Faça outra foto ou escolha uma menor.');
+  } finally {
+    bmp.close?.();
+  }
+}
+
+async function showGallery(osId, root) {
+  const svc = await authorized();
+  const snap = await svc.fs.getDocs(photoCollection(svc, osId));
+  const target = root.querySelector('[data-photo-gallery]');
+  target.replaceChildren();
+  const photos = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+    .sort((a, b) => String(a.criadoEm).localeCompare(String(b.criadoEm)));
+  for (const photo of photos) {
+    if (typeof photo.imagem !== 'string' || !photo.imagem.startsWith('data:image/jpeg;base64,')) continue;
+    const box = document.createElement('div');
+    box.className = 'os-photo-card';
+    const img = document.createElement('img');
+    img.loading = 'lazy';
+    img.alt = 'Foto da vistoria';
+    img.src = photo.imagem;
+    const title = document.createElement('small');
+    title.textContent = (photo.categoria || 'Vistoria') + ' · ' + new Date(photo.criadoEm).toLocaleString('pt-BR');
+    const deleteButton = document.createElement('button');
+    deleteButton.className = 'btn small danger';
+    deleteButton.type = 'button';
+    deleteButton.textContent = 'Excluir';
+    deleteButton.addEventListener('click', async () => {
+      if (!confirm('Excluir esta fotografia da OS?')) return;
+      try {
+        await authorized();
+        await svc.fs.deleteDoc(svc.fs.doc(photoCollection(svc, osId), photo.id));
+        await showGallery(osId, root);
+      } catch (err) { message(root, err.message); }
+    });
+    box.append(img, title, deleteButton);
+    target.append(box);
+  }
+  message(root, photos.length + '/' + MAX_PHOTOS + ' fotografias nesta OS (Firestore gratuito).');
+  return photos.length;
+}
+
+export async function mountFotosOS(osId, root) {
+  if (!root) return;
+  root.innerHTML = '<article class="card"><h3>Fotos e vistoria</h3><p class="hint">Fotos reduzidas e gravadas em documentos separados do Firestore. Sem Cloud Storage e sem custos obrigatórios de assinatura; sujeito à cota gratuita.</p><form data-photo-login class="form-grid"><label>E-mail Firebase<input name="email" type="email" autocomplete="username" required></label><label>Senha Firebase<input name="password" type="password" autocomplete="current-password" required></label><button type="submit" class="btn">Autorizar fotografias</button></form><form data-photo-upload class="form-grid" hidden><label>Etapa<select name="categoria"><option>Entrada</option><option>Avaria</option><option>Execucao</option><option>Saida</option></select></label><label>Fotografia<input type="file" name="imagem" accept="image/jpeg,image/png,image/webp" capture="environment" required></label><button type="submit" class="btn primary">Salvar fotografia</button></form><p data-photo-message role="status"></p><div data-photo-gallery class="os-photo-grid"></div></article>';
+  const loginForm = root.querySelector('[data-photo-login]');
+  const uploadForm = root.querySelector('[data-photo-upload]');
+  const ready = async () => {
+    await authorized();
+    loginForm.hidden = true;
+    uploadForm.hidden = false;
+    await showGallery(osId, root);
+  };
+  loginForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = loginForm.querySelector('button');
+    button.disabled = true;
+    try {
+      const svc = await getServices();
+      const form = new FormData(loginForm);
+      await svc.auth.signInWithEmailAndPassword(svc.authInstance, String(form.get('email')), String(form.get('password')));
+      await ready();
+    } catch (err) { message(root, err.message); }
+    finally { loginForm.reset(); button.disabled = false; }
+  });
+  uploadForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = uploadForm.querySelector('button');
+    button.disabled = true;
+    try {
+      const svc = await authorized();
+      const form = new FormData(uploadForm);
+      const current = await svc.fs.getDocs(photoCollection(svc, osId));
+      if (current.size >= MAX_PHOTOS) throw new Error('Limite de ' + MAX_PHOTOS + ' fotos atingido nesta OS.');
+      const imagem = await compress(form.get('imagem'));
+      await svc.fs.addDoc(photoCollection(svc, osId), {
+        imagem, categoria: String(form.get('categoria')), criadoEm: new Date().toISOString(),
+        autorUid: svc.authInstance.currentUser.uid, tipo: 'image/jpeg', versao: 1
+      });
+      uploadForm.reset();
+      await showGallery(osId, root);
+    } catch (err) { message(root, err.message); }
+    finally { button.disabled = false; }
+  });
+  try { await ready(); } catch (err) { message(root, err.message); }
 }
