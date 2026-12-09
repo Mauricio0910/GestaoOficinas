@@ -1,5 +1,5 @@
 const {initializeTestEnvironment,assertSucceeds,assertFails}=require('@firebase/rules-unit-testing');
-const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc}=require('firebase/firestore');
+const {doc,collection,getDoc,getDocs,setDoc,updateDoc,deleteDoc,runTransaction}=require('firebase/firestore');
 const fs=require('node:fs');
 (async()=>{
   const env=await initializeTestEnvironment({
@@ -59,6 +59,25 @@ const fs=require('node:fs');
     await assertSucceeds(setDoc(doc(tech,root+'/ordens/os3'),{id:'os3',status:'EM_EXECUCAO'}));
     await assertFails(setDoc(doc(tech,root+'/clientes/c3'),{id:'c3',nome:'Cliente proibido'}));
     await assertFails(setDoc(doc(financeiro,root+'/ordens/os4'),{id:'os4',status:'ABERTA'}));
+    // Cenário de concorrência: dois usuários trabalham a partir da mesma revisão.
+    const registro=doc(admin,root+'/ordens/os-concorrente');
+    await setDoc(registro,{id:'os-concorrente',status:'ABERTA',observacoes:'Original'});
+    const base=(await getDoc(registro)).data();
+    await updateDoc(doc(tech,root+'/ordens/os-concorrente'),{observacoes:'Mecânico editou'});
+    let detectouConflito=false;
+    try{
+      await runTransaction(admin,async tx=>{
+        const snapshot=await tx.get(registro);
+        if(snapshot.data().observacoes!==base.observacoes)
+          throw new Error('CONFLITO_DE_EDICAO');
+        tx.set(registro,{...base,status:'FINALIZADA'});
+      });
+    }catch(error){detectouConflito=String(error.message).includes('CONFLITO_DE_EDICAO');}
+    if(!detectouConflito)throw Error('Transação deveria detectar conflito de edição');
+    const preservado=(await getDoc(registro)).data();
+    if(preservado.observacoes!=='Mecânico editou' || preservado.status!=='ABERTA')
+      throw Error('Transação não preservou a versão do outro operador');
+    console.log('Conflito de atualização detectado sem sobrescrita no emulador.');
     console.log('Regras Firestore: permissões operacionais também aprovadas');
     console.log('Regras Firestore: 22 testes de autorização aprovados');
   }finally{await env.cleanup();}
