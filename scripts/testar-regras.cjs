@@ -46,6 +46,20 @@ const fs=require('node:fs');
     await assertFails(setDoc(doc(tech,root+'/ordens/os1/fotos/foto3'),{...photo,autorUid:'uid-admin'}));
     await assertSucceeds(getDoc(doc(admin,root+'/ordens/os1/fotos/foto1')));
     await assertSucceeds(deleteDoc(doc(tech,root+'/ordens/os1/fotos/foto1')));
+    // Papéis operacionais não podem gravar em todos os módulos.
+    const atendente=env.authenticatedContext('uid-atendente',{email_verified:true}).firestore();
+    const financeiro=env.authenticatedContext('uid-financeiro',{email_verified:true}).firestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      await setDoc(doc(ctx.firestore(),root+'/membros/uid-atendente'),{nome:'Atendente',email:'at@exemplo.com',perfil:'ATENDENTE',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'});
+      await setDoc(doc(ctx.firestore(),root+'/membros/uid-financeiro'),{nome:'Financeiro',email:'fin@exemplo.com',perfil:'FINANCEIRO',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'});
+    });
+    await assertSucceeds(setDoc(doc(atendente,root+'/clientes/c2'),{id:'c2',nome:'Cliente Atendente'}));
+    await assertSucceeds(setDoc(doc(atendente,root+'/ordens/os2'),{id:'os2',status:'ABERTA'}));
+    await assertFails(setDoc(doc(atendente,root+'/pecas/p1'),{id:'p1',descricao:'Peça proibida'}));
+    await assertSucceeds(setDoc(doc(tech,root+'/ordens/os3'),{id:'os3',status:'EM_EXECUCAO'}));
+    await assertFails(setDoc(doc(tech,root+'/clientes/c3'),{id:'c3',nome:'Cliente proibido'}));
+    await assertFails(setDoc(doc(financeiro,root+'/ordens/os4'),{id:'os4',status:'ABERTA'}));
+    console.log('Regras Firestore: permissões operacionais também aprovadas');
     console.log('Regras Firestore: 22 testes de autorização aprovados');
   }finally{await env.cleanup();}
 })().catch(err=>{console.error(err);process.exitCode=1;});
