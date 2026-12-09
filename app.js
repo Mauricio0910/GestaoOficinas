@@ -596,66 +596,11 @@ function demoDb() {
 }
 
 async function loadDb() {
-  let initialized = false;
-
-  try {
-    initialized = await firebaseStore.init();
-  } catch (err) {
-    console.error('Falha ao inicializar Firebase:', err);
-    firebaseStore.enabled = false;
-    firebaseStore.permissionError = false;
-    toast('Firebase não inicializou. Usando banco local temporário.');
-  }
-
-  if (initialized) {
-    try {
-      const cloudDb = await firebaseStore.loadOrSeed(demoDb());
-      cloudDb.session = localStorage.getItem(`${STORAGE_KEY}_session`) || null;
-      localStorage.setItem(`${STORAGE_KEY}_cache`, JSON.stringify(cloudDb));
-      return normalizeDb(cloudDb);
-    } catch (err) {
-      console.error('Falha ao carregar Firestore:', err);
-
-      const code = String(err?.code || err?.message || '').toLowerCase();
-      firebaseStore.permissionError = code.includes('permission') || code.includes('permission-denied');
-      firebaseStore.enabled = false;
-
-      if (firebaseStore.permissionError) {
-        toast('Firestore bloqueado por regras. Usando cache/local até publicar as regras de teste.');
-      } else {
-        toast('Não foi possível ler o Firestore. Usando cache/local temporário.');
-      }
-
-      const cached = localStorage.getItem(`${STORAGE_KEY}_cache`) || localStorage.getItem(STORAGE_KEY);
-      if (cached) {
-        try {
-          const parsed = JSON.parse(cached);
-          parsed.session = localStorage.getItem(`${STORAGE_KEY}_session`) || parsed.session || null;
-          return normalizeDb(parsed);
-        } catch {
-          // Continua para recriar a base demo local.
-        }
-      }
-
-      const d = demoDb();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
-      return normalizeDb(d);
-    }
-  }
-
-  const raw = localStorage.getItem(STORAGE_KEY);
-  if (!raw) {
-    const d = demoDb();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
-    return normalizeDb(d);
-  }
-  try {
-    return normalizeDb(JSON.parse(raw));
-  } catch {
-    const d = demoDb();
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(d));
-    return normalizeDb(d);
-  }
+  // Nunca abrir uma base demonstrativa como se fossem os dados do Firebase.
+  const ok = await firebaseStore.init();
+  if (!ok) throw new Error('Firebase não configurado para esta oficina.');
+  const cloud = await firebaseStore.loadOrSeed(null);
+  return normalizeDb(cloud);
 }
 
 function saveDb() {
@@ -663,7 +608,7 @@ function saveDb() {
 
   if (firebaseStore.enabled) {
     const snapshot = JSON.parse(JSON.stringify({ ...db, session: null }));
-    localStorage.setItem(`${STORAGE_KEY}_cache`, JSON.stringify(snapshot));
+    // Evita manter uma cópia nova dos dados de clientes em cache local.
     return firebaseStore.save(snapshot).catch(err => {
       console.error(err);
       toast('Não foi possível salvar no Firebase. Alterações mantidas no cache local.');
@@ -671,8 +616,7 @@ function saveDb() {
     });
   }
 
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-  return Promise.resolve(true);
+  return Promise.reject(new Error('Banco de dados remoto não disponível.'));
 }
 
 async function persistDb() {
