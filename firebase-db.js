@@ -63,13 +63,16 @@ async function importFirebaseSdk() {
 
   fb = {
     initializeApp: appSdk.initializeApp,
+    getApps: appSdk.getApps,
+    getApp: appSdk.getApp,
     getFirestore: firestoreSdk.getFirestore,
     doc: firestoreSdk.doc,
     getDoc: firestoreSdk.getDoc,
     setDoc: firestoreSdk.setDoc,
     collection: firestoreSdk.collection,
     getDocs: firestoreSdk.getDocs,
-    writeBatch: firestoreSdk.writeBatch
+    writeBatch: firestoreSdk.writeBatch,
+    deleteDoc: firestoreSdk.deleteDoc
   };
 }
 
@@ -100,7 +103,7 @@ export const firebaseStore = {
     if (this.enabled) return true;
 
     await importFirebaseSdk();
-    firebaseApp = fb.initializeApp(firebaseConfig);
+    firebaseApp = fb.getApps().length ? fb.getApp() : fb.initializeApp(firebaseConfig);
     firestore = fb.getFirestore(firebaseApp);
     this.enabled = true;
 
