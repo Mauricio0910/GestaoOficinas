@@ -57,9 +57,10 @@ function sortByDateDesc(arr, field) {
 }
 
 async function importFirebaseSdk() {
-  const [appSdk, firestoreSdk] = await Promise.all([
+  const [appSdk, firestoreSdk, authSdk] = await Promise.all([
     import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-app.js`),
-    import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-firestore.js`)
+    import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-firestore.js`),
+    import(`https://www.gstatic.com/firebasejs/${SDK_VERSION}/firebase-auth.js`)
   ]);
 
   fb = {
@@ -67,6 +68,7 @@ async function importFirebaseSdk() {
     getApps: appSdk.getApps,
     getApp: appSdk.getApp,
     getFirestore: firestoreSdk.getFirestore,
+    getAuth: authSdk.getAuth,
     doc: firestoreSdk.doc,
     getDoc: firestoreSdk.getDoc,
     setDoc: firestoreSdk.setDoc,
@@ -152,12 +154,22 @@ export const firebaseStore = {
       loaded[name] = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
     }
 
-    // Vínculos autenticados substituem a gestão insegura de senhas no Firestore.
-    const memberSnapshot = await fb.getDocs(this.collectionRef('membros'));
-    const membros = memberSnapshot.docs.map(doc => {
-      const { nome, email, perfil, ativo, criadoEm } = doc.data();
-      return { id:doc.id, nome, email, perfil, ativo, criadoEm };
-    });
+    // Consulta somente o próprio vínculo; a listagem geral requer perfil de gestão.
+    const currentUid = fb.getAuth(firebaseApp).currentUser?.uid;
+    if (!currentUid) throw new Error('Sessão Firebase encerrada. Entre novamente.');
+    const myMembership = await fb.getDoc(this.docRef('membros', currentUid));
+    if (!myMembership.exists() || myMembership.data().ativo !== true)
+      throw new Error('Conta não vinculada à oficina ou acesso bloqueado.');
+    const own = myMembership.data();
+    let membros = [{ id:currentUid, nome:own.nome, email:own.email,
+      perfil:own.perfil, ativo:own.ativo, criadoEm:own.criadoEm }];
+    if (own.perfil === 'ADMIN' || own.perfil === 'GESTOR') {
+      const memberSnapshot = await fb.getDocs(this.collectionRef('membros'));
+      membros = memberSnapshot.docs.map(doc => {
+        const { nome, email, perfil, ativo, criadoEm } = doc.data();
+        return { id:doc.id, nome, email, perfil, ativo, criadoEm };
+      });
+    }
     // Preserva os IDs antigos dos mecânicos apenas para o administrador
     // migrar referências históricas. NUNCA traz o campo senha ao app.
     let historicos = [];
