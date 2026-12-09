@@ -22,6 +22,26 @@ service cloud.firestore {
       // atribuir claims de forma confiável no backend.
       allow read, write: if false;
     }
+    // Fotos da OS no Spark: uma fotografia JPEG comprimida por documento.
+    match /oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId} {
+      allow read: if signedTenant(oficinaId);
+      allow create: if signedTenant(oficinaId)
+        && request.auth.token.oficinaRole in ['admin','gestor','tecnico']
+        && request.resource.data.keys().hasOnly(['imagem','categoria','criadoEm','autorUid','tipo','versao'])
+        && request.resource.data.imagem is string
+        && request.resource.data.imagem.size() <= 163840
+        && request.resource.data.imagem.matches('data:image/jpeg;base64,[A-Za-z0-9+/=]+')
+        && request.resource.data.categoria in ['Entrada','Avaria','Execucao','Saida']
+        && request.resource.data.tipo == 'image/jpeg'
+        && request.resource.data.versao == 1
+        && request.resource.data.autorUid == request.auth.uid
+        && request.resource.data.criadoEm is string;
+      allow update: if false;
+      allow delete: if manager(oficinaId)
+        || (signedTenant(oficinaId)
+          && request.auth.token.oficinaRole == 'tecnico'
+          && resource.data.autorUid == request.auth.uid);
+    }
     match /oficinas/{oficinaId}/{colecao}/{id} {
       allow read: if signedTenant(oficinaId) && colecao in [
         'clientes','veiculos','servicos','pecas','ordens','logs',
