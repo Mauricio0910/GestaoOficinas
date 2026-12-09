@@ -8,6 +8,7 @@ import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 import { loginFirebase, restoreFirebase, logoutFirebase, recuperarSenhaFirebase } from './auth-firebase.js';
 import { meuVinculo, listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
+import { podeVerAba, abasPerfil, podeExcluir } from './perfis-acesso.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -797,13 +798,20 @@ function showMain() {
   $('#mainView').classList.remove('hidden');
   $('#empresaNome').textContent = db.config.nomeFantasia;
   $('#currentUserBadge').textContent = `${currentUser.nome} · ${currentUser.perfil}`;
-  const usersTab = $('#navTabs button[data-tab="usuarios"]');
-  if (usersTab) usersTab.hidden = currentUser.perfil !== 'ADMIN';
-  selectTab(activeTab === 'usuarios' && currentUser.perfil !== 'ADMIN' ? 'dashboard' : activeTab);
+  $('#navTabs button[data-tab]').forEach(button => {
+    button.hidden = !podeVerAba(currentUser.perfil, button.dataset.tab);
+  });
+  const initial = podeVerAba(currentUser.perfil, activeTab)
+    ? activeTab : abasPerfil(currentUser.perfil)[0];
+  if (!initial) {
+    toast('Perfil sem permissões de acesso. Solicite a revisão ao administrador.');
+    return;
+  }
+  selectTab(initial);
 }
 
 function selectTab(tab) {
-  if (tab === 'usuarios' && currentUser?.perfil !== 'ADMIN') return;
+  if (!podeVerAba(currentUser?.perfil, tab)) return;
   activeTab = tab;
   $$('#navTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.tab').forEach(t => t.classList.remove('active'));
@@ -840,7 +848,7 @@ function bindCrudButtons() {
   $('#btnNovoVeiculo').addEventListener('click', () => openVeiculoForm());
   $('#btnNovoServico').addEventListener('click', () => openServicoForm());
   $('#btnNovaPeca').addEventListener('click', () => openPecaForm());
-  $('#btnNovoUsuario').addEventListener('click', () => openUsuarioForm());
+  $('#btnNovoUsuario').addEventListener('click', () => { if (currentUser?.perfil === 'ADMIN') openUsuarioForm(); });
   $('#btnLimparLogs').addEventListener('click', () => {
     if (confirm('Deseja limpar todos os logs locais deste MVP?')) {
       db.logs = [];
@@ -1131,6 +1139,7 @@ function handleOsAction(ev) {
   if (action === 'pdf') gerarPdfOs(os);
   if (action === 'garantia') gerarGarantia(os);
   if (action === 'delete') {
+    if (!podeExcluir(currentUser?.perfil)) return toast('Seu perfil não permite excluir ordens.');
     if (confirm(`Excluir OS #${os.numero}?`)) {
       const before = { ...os };
       db.ordens = db.ordens.filter(o => o.id !== id);
@@ -2745,6 +2754,7 @@ function renderConfig() {
 }
 
 function deleteEntity(collection, id, callback, logEntity = collection) {
+  if (!podeExcluir(currentUser?.perfil)) return toast('Seu perfil não permite excluir cadastros.');
   if (!confirm('Confirma exclusão?')) return;
   const list = db[collection];
   const item = list.find(x => x.id === id);
