@@ -1,0 +1,41 @@
+name: Validar login e recuperacao v15.7
+on:
+  push:
+    branches: [main]
+    paths:
+      - app.js
+      - auth-firebase.js
+      - index.html
+      - sw.js
+      - .github/workflows/auth-recovery-ci.yml
+  workflow_dispatch:
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Checar sintaxe JavaScript
+        run: |
+          node --check app.js
+          node --check auth-firebase.js
+          node --check usuarios-firebase.js
+          node --check sw.js
+      - name: Checar fluxo de recuperacao
+        run: |
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const app=readFileSync('app.js','utf8');
+          const auth=readFileSync('auth-firebase.js','utf8');
+          const html=readFileSync('index.html','utf8');
+          assert(auth.includes('sendPasswordResetEmail'),'Firebase precisa enviar recuperação por e-mail');
+          assert(html.includes('id="btnEsqueciSenha"'),'Botão de recuperação precisa existir');
+          assert(html.includes('id="loginMensagem"'),'Mensagens de login precisam existir');
+          assert(app.includes('recuperarSenhaFirebase(email)'),'Recuperação precisa chamar Firebase');
+          assert(app.includes('authCompleted = true'),'Login precisa separar autenticação das permissões');
+          assert(html.includes('app.js?v=15.7'),'HTML precisa atualizar app');
+          console.log('Validações de recuperação concluídas');
+          NODE
