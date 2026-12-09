@@ -7,7 +7,7 @@ import { firebaseStore } from './firebase-db.js';
 import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 import { loginFirebase, restoreFirebase, logoutFirebase } from './auth-firebase.js';
-import { listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
+import { meuVinculo, listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -683,15 +683,15 @@ function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
 }
 
 async function openAuthenticatedApp(firebaseUser) {
-  // Aguarda autenticação no Firebase antes de buscar documentos da oficina.
+  // A permissão em membros/{uid} é verificada antes de carregar dados da oficina.
+  const vinculo = await meuVinculo();
   db = await loadDb();
-  const legacy = db.users.find(u => u.email?.toLowerCase() === firebaseUser.email?.toLowerCase() && u.ativo);
   currentUser = {
     id: firebaseUser.uid,
-    nome: legacy?.nome || firebaseUser.displayName || firebaseUser.email || 'Usuário',
+    nome: vinculo.nome || firebaseUser.displayName || firebaseUser.email || 'Usuário',
     email: firebaseUser.email,
-    perfil: legacy?.perfil || 'OPERADOR',
-    ativo: true
+    perfil: vinculo.perfil,
+    ativo: vinculo.ativo === true
   };
   updateStorageStatus();
   showMain();
@@ -755,10 +755,13 @@ function showMain() {
   $('#mainView').classList.remove('hidden');
   $('#empresaNome').textContent = db.config.nomeFantasia;
   $('#currentUserBadge').textContent = `${currentUser.nome} · ${currentUser.perfil}`;
-  selectTab(activeTab);
+  const usersTab = $('#navTabs button[data-tab="usuarios"]');
+  if (usersTab) usersTab.hidden = currentUser.perfil !== 'ADMIN';
+  selectTab(activeTab === 'usuarios' && currentUser.perfil !== 'ADMIN' ? 'dashboard' : activeTab);
 }
 
 function selectTab(tab) {
+  if (tab === 'usuarios' && currentUser?.perfil !== 'ADMIN') return;
   activeTab = tab;
   $$('#navTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.tab').forEach(t => t.classList.remove('active'));
