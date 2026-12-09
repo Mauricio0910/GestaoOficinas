@@ -6,7 +6,7 @@
 import { firebaseStore } from './firebase-db.js';
 import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
-import { loginFirebase, restoreFirebase, logoutFirebase } from './auth-firebase.js';
+import { loginFirebase, restoreFirebase, logoutFirebase, recuperarSenhaFirebase } from './auth-firebase.js';
 import { meuVinculo, listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
@@ -701,22 +701,63 @@ function bindGlobalEvents() {
   $('#loginForm').addEventListener('submit', async ev => {
     ev.preventDefault();
     const btn = $('#loginForm button[type="submit"]');
+    const notice = $('#loginMensagem');
     btn.disabled = true;
+    notice.textContent = '';
+    let authCompleted = false;
     try {
       const user = await loginFirebase($('#loginEmail').value.trim(), $('#loginSenha').value);
+      authCompleted = true;
       await openAuthenticatedApp(user);
       toast('Login realizado pelo Firebase.');
     } catch (err) {
-      console.error('Falha no login Firebase:', err);
+      console.error('Falha no login Firebase:', err?.code || err?.message);
       const code = String(err?.code || '');
-      toast(code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found')
-        ? 'E-mail ou senha do Firebase inválidos.'
-        : code.includes('operation-not-allowed') ? 'Habilite o provedor Email/Senha no Firebase Authentication.'
-        : 'Falha ao entrar: ' + (err?.message || 'Verifique sua conta Firebase.'));
+      let message;
+      if (!authCompleted && (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found'))) {
+        message = 'O Firebase não reconheceu este login ou esta senha. Use Esqueci minha senha para definir uma nova.';
+      } else if (!authCompleted && code.includes('too-many-requests')) {
+        message = 'Muitas tentativas de login. Faça a recuperação da senha e tente novamente mais tarde.';
+      } else if (!authCompleted && code.includes('operation-not-allowed')) {
+        message = 'O provedor de login E-mail/Senha não está habilitado no Firebase.';
+      } else if (authCompleted && (code.includes('permission-denied') || String(err?.message||'').includes('Missing or insufficient permissions'))) {
+        message = 'Login aceito pelo Firebase, mas o acesso aos dados da oficina foi negado. Confirme o e-mail de verificação e o vínculo em Usuários.';
+      } else if (authCompleted && String(err?.message || '').includes('não está vinculado')) {
+        message = 'Login aceito, mas este usuário não possui autorização ativa para a oficina.';
+      } else if (authCompleted) {
+        message = 'Senha aceita, mas não foi possível abrir a oficina: ' + String(err?.message || 'Verifique sua conexão.');
+      } else {
+        message = 'Falha ao autenticar: ' + String(err?.message || 'Verifique os dados e a conexão.');
+      }
+      notice.textContent = message;
+      toast(message);
     } finally {
       $('#loginSenha').value = '';
       btn.disabled = false;
     }
+  });
+
+  $('#btnEsqueciSenha')?.addEventListener('click', async () => {
+    const input = $('#loginEmail');
+    const notice = $('#loginMensagem');
+    const email = String(input.value || '').trim();
+    if (!email) {
+      notice.textContent = 'Informe o e-mail cadastrado no campo acima antes de recuperar a senha.';
+      input.focus();
+      return;
+    }
+    const button = $('#btnEsqueciSenha');
+    button.disabled = true;
+    try {
+      await recuperarSenhaFirebase(email);
+      notice.textContent = 'Solicitação enviada. Se o e-mail estiver cadastrado, você receberá um link para definir uma nova senha. Confira a caixa de spam.';
+    } catch(err) {
+      const code = String(err?.code || '');
+      notice.textContent = code.includes('too-many-requests')
+        ? 'Muitas solicitações. Tente mais tarde.'
+        : code.includes('invalid-email') ? 'Digite um e-mail válido.'
+        : 'Não foi possível enviar a recuperação. Verifique o e-mail, a conexão e tente novamente.';
+    } finally { button.disabled = false; }
   });
 
   $('#btnLogout').addEventListener('click', async () => {
