@@ -16,9 +16,11 @@ assert(users.includes('createUserWithEmailAndPassword(other'),'Conta deve ser cr
 assert(users.includes('inMemoryPersistence'),'Sessão temporária não deve persistir');
 assert(users.includes('sendEmailVerification('),'Verificação de e-mail esperada');
 assert(!users.includes('senhaInicial:password,perfil'),'Senha não pode ir para Firestore');
-assert(rules.includes("request.auth.uid == 'COLE_AQUI_UID_ADMIN_ATUAL'"),'A autorização explícita do proprietário deve ser configurada');
-assert(rules.includes("request.resource.data.perfil in ['GESTOR','MECANICO','ATENDENTE','FINANCEIRO']"),'Não permitir que gestor crie ADMIN');
+assert(rules.includes("vinculo(oficinaId).perfil == 'ADMIN'"),'Admin deve ter vínculo ativo');
+assert(!rules.includes('COLE_AQUI_UID_ADMIN_ATUAL'),'Regra não pode exigir UID hardcoded');
+assert(rules.includes("allow create: if administrador(oficinaId)"),'Somente ADMIN deve criar membros');
+assert(rules.includes("request.resource.data.perfil in ['GESTOR','MECANICO','ATENDENTE','FINANCEIRO']"),'Não permitir criar ADMIN');
 assert(rules.includes('allow write: if false;'),'Impedir writes nas senhas legadas');
 assert(rules.includes('email_verified == true'),'Funcionário precisa verificar e-mail');
 assert(sw.includes("'./usuarios-firebase.js'"),'PWA inclui módulo de usuários');
-console.log('15 verificações estáticas de segurança concluídas.');
+console.log('16 verificações estáticas de segurança concluídas.');
