@@ -5,7 +5,7 @@ const app=read('app.js');
 const db=read('firebase-db.js');
 const roles=read('perfis-acesso.js');
 const rules=read('firebase/firestore.membros-staging.rules');
-assert(app.includes("$('#navTabs button[data-tab]').forEach"), 'Todas as abas devem usar querySelectorAll');
+assert(app.includes("$$('#navTabs button[data-tab]').forEach"), 'Todas as abas devem usar querySelectorAll');
 assert(!app.split('\n').some(line=>line.trimStart().startsWith("$('#navTabs button[data-tab]').forEach")), 'Não usar querySelector único como lista');
 assert(app.includes('podeVerAba(currentUser.perfil'), 'Navegação deve considerar o perfil');
 assert(app.includes('podeExcluir(currentUser?.perfil'), 'Exclusão deve considerar o perfil');
