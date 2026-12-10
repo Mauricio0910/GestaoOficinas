@@ -1410,9 +1410,8 @@ function openOsDetails(os) {
     $('#btnEditarOs').addEventListener('click', () => openOsForm(os));
     $('#btnStatusOs').addEventListener('click', () => openStatusForm(os));
     $('#btnPdfOs').addEventListener('click', () => gerarPdfOs(os));
-    $('#btnGerarGarantia').addEventListener('click', () => {
-      gerarGarantia(os, false);
-      $('#garantiaPreview').innerHTML = garantiaHtml(os);
+    $('#btnGerarGarantia').addEventListener('click', async () => {
+      if (await gerarGarantia(os, false)) $('#garantiaPreview').innerHTML = garantiaHtml(os);
     });
     bindItensOs(os);
     bindChecklist(os);
@@ -1498,23 +1497,23 @@ function renderItensOsTable(os) {
         <tfoot><tr><th colspan="4">Total geral</th><th>${money(total.total)}</th><th colspan="2"></th></tr></tfoot>
       </table>
     </div>`;
-  $$('[data-remove-serv]').forEach(btn => btn.addEventListener('click', () => {
+  $('[data-remove-serv]').forEach(btn => btn.addEventListener('click', async () => {
     const before = JSON.parse(JSON.stringify(os));
     os.servicos = os.servicos.filter(s => s.id !== btn.dataset.removeServ);
-    saveDb();
     logAction('ordens_servico', os.id, 'REMOVER_SERVICO', before, os);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
   }));
-  $$('[data-remove-peca]').forEach(btn => btn.addEventListener('click', () => {
+  $('[data-remove-peca]').forEach(btn => btn.addEventListener('click', async () => {
     const item = os.pecas.find(p => p.id === btn.dataset.removePeca);
     const peca = getPeca(item?.pecaId);
     const beforeOs = JSON.parse(JSON.stringify(os));
     const beforePeca = peca ? JSON.parse(JSON.stringify(peca)) : null;
     os.pecas = os.pecas.filter(p => p.id !== btn.dataset.removePeca);
     if (peca && item) peca.estoqueAtual = Number(peca.estoqueAtual) + Number(item.quantidade);
-    saveDb();
     logAction('ordens_servico', os.id, 'REMOVER_PECA', beforeOs, os);
     if (peca) logAction('pecas', peca.id, 'ESTORNO_ESTOQUE_OS', beforePeca, peca);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
   }));
 }
@@ -2184,7 +2183,7 @@ function openStatusForm(os) {
   });
 }
 
-function gerarGarantia(os, openAfter = true) {
+async function gerarGarantia(os, openAfter = true) {
   const before = JSON.parse(JSON.stringify(os));
   const dias = Math.max(...(os.servicos || []).map(s => number(getServico(s.servicoId)?.garantiaDias || db.config.garantiaPadraoDias)), db.config.garantiaPadraoDias);
   const inicio = new Date();
@@ -2198,12 +2197,13 @@ function gerarGarantia(os, openAfter = true) {
     dias,
     termo: termoGarantiaTexto(os, dias, fim)
   };
-  saveDb();
   logAction('garantias', os.id, 'EMITIR_TERMO', before, os);
-  toast('Termo de garantia gerado.');
+  if (!await tentarConfirmarEdicao()) return false;
+  toast('Termo de garantia gerado no Firestore.');
   if (openAfter) {
     openModal(`Garantia OS #${os.numero}`, garantiaHtml(os), () => {});
   }
+  return true;
 }
 
 function termoGarantiaTexto(os, dias, fim) {
