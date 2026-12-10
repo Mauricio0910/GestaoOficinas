@@ -243,6 +243,7 @@ export const firebaseStore = {
     if (writeBlocked) throw new Error('Gravação suspensa: há alterações simultâneas ou falha de persistência. Reabra o aplicativo para atualizar os dados.');
 
     const changes = [];
+    const generatedProjections = [];
     const previousConfig = sanitizeForFirestore(lastPersisted.config || {});
     const currentConfig = sanitizeForFirestore(database.config || {});
     if (JSON.stringify(previousConfig) !== JSON.stringify(currentConfig)) {
@@ -287,6 +288,7 @@ export const firebaseStore = {
         const before=existing.get(String(os.id))??null;
         if(!equalData(before,after)){
           changes.push({ref:this.docRef('ordensTecnicas',String(os.id)),before,after});
+          generatedProjections.push(after);
         }
       }
     }
@@ -321,6 +323,11 @@ export const firebaseStore = {
         for(const change of changes) tx.set(change.ref,change.after);
       });
       lastPersisted = clone(database);
+      if(generatedProjections.length){
+        const byId=new Map((lastPersisted.ordensTecnicas||[]).map(x=>[String(x.id),x]));
+        for(const tech of generatedProjections) byId.set(String(tech.id),tech);
+        lastPersisted.ordensTecnicas=[...byId.values()];
+      }
       return true;
     } catch(err) {
       writeBlocked = true;
