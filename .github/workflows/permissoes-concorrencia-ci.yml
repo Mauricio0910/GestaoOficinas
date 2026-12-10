@@ -16,6 +16,8 @@ on:
       - scripts/testar-ensaio-importacao.mjs
       - scripts/testar-duas-sessoes.mjs
       - scripts/testar-interface-navegador.mjs
+      - scripts/testar-fotos-mobile.mjs
+      - fotos-os.js
       - perfis-acesso.js
       - firebase/firestore.membros-staging.rules
       - scripts/testar-regras.cjs
@@ -62,4 +64,7 @@ jobs:
           npm install --no-save playwright@1.56.1
           npx playwright install --with-deps chromium
       - name: Testar interface, login e perfis no navegador
-        run: node scripts/testar-interface-navegador.mjs
+        run: |
+          node --check scripts/testar-fotos-mobile.mjs
+          node scripts/testar-interface-navegador.mjs
+          node scripts/testar-fotos-mobile.mjs
