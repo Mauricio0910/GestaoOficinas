@@ -30,32 +30,13 @@ service cloud.firestore {
         && vinculo(oficinaId).perfil in ['ADMIN','GESTOR','MECANICO','ATENDENTE'];
     }
 
-    // Permissões de escrita por coleção. Leitura granular exige migrar
-    // o carregamento integral do aplicativo antes de restringir acesso.
+    // Documentos legados são comerciais e de uso gerencial.
+    // A equipe operacional somente modifica a coleção ordensTecnicas.
     function podeCriarColecao(oficinaId, colecao) {
-      return autorizado(oficinaId) && (
-        gestor(oficinaId)
-        || (vinculo(oficinaId).perfil == 'ATENDENTE'
-          && colecao in ['clientes','veiculos','ordens'])
-      );
+      return gestor(oficinaId);
     }
     function podeAtualizarColecao(oficinaId, colecao) {
-      return podeCriarColecao(oficinaId, colecao)
-        || (autorizado(oficinaId)
-          && vinculo(oficinaId).perfil == 'MECANICO'
-          && colecao == 'ordens'
-          // Previne alteração de preços, comissões e dados comerciais por mecânicos.
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'diagnostico', 'checklist', 'inspecaoTecnica', 'kmEntrada',
-            'status', 'statusMotivo', 'dataFechamento', 'atualizadoEm',
-            'atualizadoPor', 'assinaturaCliente'
-          ])
-          && !(resource.data.status in ['FATURADA','CANCELADA'])
-          && (
-            request.resource.data.status == resource.data.status
-            || (request.resource.data.status in ['DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS','FINALIZADA']
-                && resource.data.status in ['ABERTA','APROVADA','DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS'])
-          ));
+      return gestor(oficinaId);
     }
 
     // Contas e perfis dentro da oficina. Não contêm senhas.
