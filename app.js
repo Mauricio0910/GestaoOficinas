@@ -430,6 +430,7 @@ function normalizeDb(database) {
   d.servicos = Array.isArray(d.servicos) ? d.servicos : [];
   d.pecas = Array.isArray(d.pecas) ? d.pecas : [];
   d.ordens = Array.isArray(d.ordens) ? d.ordens : [];
+  d.ordensTecnicas = Array.isArray(d.ordensTecnicas) ? d.ordensTecnicas : [];
   d.logs = Array.isArray(d.logs) ? d.logs : [];
   d.catalogoVeiculos = mergeCatalogs(Array.isArray(d.catalogoVeiculos) && d.catalogoVeiculos.length ? d.catalogoVeiculos : vehicleCatalog());
   const defaultPartCatalog = Object.entries(inspectionCatalogByType()).flatMap(([tipoVeiculo, partes]) => partes.map(p => ({ ...p, tipoVeiculo, id: `${tipoVeiculo}-${p.key}` })));
@@ -1142,7 +1143,73 @@ function renderDashboard() {
 
 
 
+// Tela isolada para operacional: não consome a OS comercial nem seus preços.
+function renderOrdensTecnicas() {
+  const filtro = String($('#filtroOs')?.value || '').toLowerCase();
+  const dados = (db.ordensTecnicas || []).filter(os =>
+    !filtro || [os.numero,os.status,os.clienteResumo?.nome,
+      os.veiculoResumo?.placa,os.veiculoResumo?.modelo]
+      .some(x => String(x||'').toLowerCase().includes(filtro)));
+  const destino = $('#listaOs');
+  destino.innerHTML = dados.map(os=>`
+    <article class="os-card">
+      <div class="os-head">
+        <div>
+          <h3 class="os-title">OS #${escapeHtml(os.numero||'-')}</h3>
+          <p class="hint">${escapeHtml(os.veiculoResumo?.marca||'')} ${escapeHtml(os.veiculoResumo?.modelo||'')}
+          · Placa: ${escapeHtml(os.veiculoResumo?.placa||'-')}</p>
+          <p class="hint">Cliente: ${escapeHtml(os.clienteResumo?.nome||'-')}</p>
+          <p>${escapeHtml(os.reclamacao||'Sem reclamação informada.')}</p>
+        </div>
+        <span class="pill ${escapeHtml(os.status||'ABERTA')}">
+          ${escapeHtml(statusLabels[os.status]||os.status||'OS')}</span>
+      </div>
+      <div class="actions">
+        <button class="btn small" data-tech-os="${escapeHtml(os.id)}">Visualizar diagnóstico</button>
+      </div>
+    </article>`).join('') ||
+    '<div class="card"><p class="hint">Não existem ordens técnicas disponíveis para este usuário. A migração de OS pode ainda estar pendente.</p></div>';
+  $$('[data-tech-os]',destino).forEach(button=>
+    button.addEventListener('click',()=>abrirOrdemTecnica(button.dataset.techOs)));
+}
+
+function abrirOrdemTecnica(id) {
+  const os=(db.ordensTecnicas||[]).find(x=>x.id===id);
+  if(!os) return toast('Ordem técnica não encontrada.');
+  const canEdit=currentUser?.perfil==='MECANICO';
+  openModal('OS técnica #'+String(os.numero||''),`
+    <div class="form-grid">
+      <p class="hint full">Esta visualização não contém valores, custos ou comissões.</p>
+      <div class="full"><b>Reclamação:</b> ${escapeHtml(os.reclamacao||'-')}</div>
+      <div class="full"><b>Veículo:</b> ${escapeHtml(os.veiculoResumo?.marca||'')}
+        ${escapeHtml(os.veiculoResumo?.modelo||'')} · ${escapeHtml(os.veiculoResumo?.placa||'-')}</div>
+      <label class="full">Diagnóstico técnico
+        <textarea id="diagnosticoProjecao" maxlength="5000"
+          ${canEdit ? '' : 'readonly'}>${escapeHtml(os.diagnostico||'')}</textarea>
+      </label>
+      ${canEdit ? '<button id="btnSalvarDiagnosticoTech" class="btn primary" type="button">Salvar diagnóstico</button>' : ''}
+    </div>`,()=>{
+      const button=$('#btnSalvarDiagnosticoTech');
+      if(!button)return;
+      button.addEventListener('click',async()=>{
+        button.disabled=true;
+        os.diagnostico=String($('#diagnosticoProjecao').value||'').slice(0,5000);
+        os.atualizadoEm=nowIso();
+        os.atualizadoPor=currentUser.id;
+        // Grava somente campos da projeção técnica; sem acesso à OS comercial.
+        if(await tentarConfirmarEdicao()){
+          closeModal();
+          renderOrdensTecnicas();
+          toast('Diagnóstico técnico confirmado no Firestore.');
+        }else button.disabled=false;
+      });
+    });
+}
+
 function renderOrdens() {
+  if (currentUser?.perfil === 'MECANICO' || currentUser?.perfil === 'ATENDENTE') {
+    return renderOrdensTecnicas();
+  }
   const filtro = ($('#filtroOs').value || '').toLowerCase();
   let ordens = [...db.ordens].sort((a,b) => Number(b.numero) - Number(a.numero));
   if (filtro) {
