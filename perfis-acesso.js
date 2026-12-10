@@ -32,7 +32,11 @@ export function podeEditarItensOs(perfil) {
 export function podeAlterarStatus(perfil) {
   return ['ADMIN','GESTOR','ATENDENTE','MECANICO'].includes(perfil);
 }
-export function statusPermitidos(perfil) {
-  if (perfil==='MECANICO') return ['ABERTA','DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS','FINALIZADA'];
+export function statusPermitidos(perfil, atual='') {
+  if (perfil==='MECANICO') {
+    const opcoes=['ABERTA','DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS','FINALIZADA'];
+    if (atual === 'APROVADA') opcoes.push('APROVADA');
+    return opcoes;
+  }
   return null;
 }
