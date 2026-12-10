@@ -12,6 +12,8 @@ on:
       - scripts/testar-migracao-os.mjs
       - scripts/validar-plano-os.mjs
       - scripts/testar-plano-os.mjs
+      - scripts/ensaiar-importacao-emulador.mjs
+      - scripts/testar-ensaio-importacao.mjs
       - perfis-acesso.js
       - firebase/firestore.membros-staging.rules
       - scripts/testar-regras.cjs
@@ -43,4 +45,5 @@ jobs:
       - name: Instalar Firebase Emulator
         run: npm install --no-save firebase-tools@latest @firebase/rules-unit-testing@latest firebase@latest
       - name: Testes de autorização Firestore
-        run: npx firebase emulators:exec --project demo-gestaooficinas --only firestore --config scripts/firebase.rules-test.json "node scripts/testar-regras.cjs"
+        run: |
+          npx firebase emulators:exec --project demo-gestaooficinas --only firestore --config scripts/firebase.rules-test.json "node scripts/testar-regras.cjs && node scripts/testar-ensaio-importacao.mjs"
