@@ -655,6 +655,16 @@ async function persistDb() {
   return true;
 }
 
+async function tentarConfirmarEdicao() {
+  try {
+    await persistDb();
+    return true;
+  } catch(error) {
+    exibirErroPersistencia('Não foi possível confirmar esta alteração. Recarregue a página para obter os dados atuais.');
+    return false;
+  }
+}
+
 async function confirmarEFechar(mensagem) {
   try {
     await persistDb();
@@ -891,18 +901,13 @@ function bindCrudButtons() {
   $('#btnNovaPeca').addEventListener('click', () => openPecaForm());
   $('#btnNovoUsuario').addEventListener('click', () => { if (currentUser?.perfil === 'ADMIN') openUsuarioForm(); });
   $('#btnLimparLogs').addEventListener('click', () => {
-    if (confirm('Deseja limpar todos os logs locais deste MVP?')) {
-      db.logs = [];
-      saveDb();
-      renderLogs();
-      toast('Logs limpos.');
-    }
+    toast('Exclusão de logs desativada para preservar a auditoria da oficina.');
   });
   $('#btnExportComissao').addEventListener('click', exportComissoesCsv);
 }
 
 function bindConfig() {
-  $('#formConfig').addEventListener('submit', ev => {
+  $('#formConfig').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const before = { ...db.config };
@@ -916,10 +921,10 @@ function bindConfig() {
       garantiaPadraoDias: Number(fd.get('garantiaPadraoDias') || 0),
       comissaoPadrao: Number(fd.get('comissaoPadrao') || 0)
     };
-    saveDb();
     logAction('config', null, 'ALTERAR', before, db.config);
+    if (!await tentarConfirmarEdicao()) return;
     $('#empresaNome').textContent = db.config.nomeFantasia;
-    toast('Configurações salvas.');
+    toast('Configurações salvas no Firestore.');
   });
 
   const formLicenca = $('#formLicenca');
@@ -935,10 +940,10 @@ function bindConfig() {
         licencaTenant: String(fd.get('licencaTenant') || 'oficina_demo').trim(),
         licencaDeviceId: String(fd.get('licencaDeviceId') || getDeviceId()).trim()
       };
-      await saveDb();
       logAction('licenciamento', null, 'SALVAR_CONFIG_LICENCA', before, db.config);
+      if (!await tentarConfirmarEdicao()) return;
       renderLicencaStatus();
-      toast('Configuração de licenciamento salva.');
+      toast('Configuração de licenciamento salva no Firestore.');
     });
 
     const btnValidar = $('#btnValidarLicenca');
@@ -1406,7 +1411,7 @@ function openOsDetails(os) {
 
 function bindItensOs(os) {
   renderItensOsTable(os);
-  $('#formAddServico').addEventListener('submit', ev => {
+  $('#formAddServico').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const serv = getServico(fd.get('servicoId'));
@@ -1421,13 +1426,13 @@ function bindItensOs(os) {
       valorUnitario: Number(serv.valorPadrao),
       comissaoPercentual: Number(serv.comissaoPercentual || db.config.comissaoPadrao || 0)
     });
-    saveDb();
     logAction('ordens_servico', os.id, 'ADICIONAR_SERVICO', before, os);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
-    toast('Serviço adicionado.');
+    toast('Serviço adicionado no Firestore.');
   });
 
-  $('#formAddPeca').addEventListener('submit', ev => {
+  $('#formAddPeca').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const peca = getPeca(fd.get('pecaId'));
@@ -1446,11 +1451,11 @@ function bindItensOs(os) {
       valorUnitario: Number(peca.precoVenda)
     });
     peca.estoqueAtual = Number(peca.estoqueAtual) - qtd;
-    saveDb();
     logAction('ordens_servico', os.id, 'ADICIONAR_PECA', beforeOs, os);
     logAction('pecas', peca.id, 'BAIXA_ESTOQUE_OS', beforePeca, peca);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
-    toast('Peça adicionada e estoque baixado.');
+    toast('Peça adicionada e estoque baixado no Firestore.');
   });
 }
 
@@ -2117,12 +2122,12 @@ function initSignaturePad(os) {
   canvas.addEventListener('touchmove', move, { passive:false });
   canvas.addEventListener('touchend', end);
   $('#btnLimparAssinatura').addEventListener('click', () => ctx.clearRect(0,0,canvas.width,canvas.height));
-  $('#btnSalvarAssinatura').addEventListener('click', () => {
+  $('#btnSalvarAssinatura').addEventListener('click', async () => {
     const before = JSON.parse(JSON.stringify(os));
     os.assinaturaCliente = canvas.toDataURL('image/png');
-    saveDb();
     logAction('ordens_servico', os.id, 'ASSINATURA_CLIENTE', before, os);
-    toast('Assinatura salva.');
+    if (!await tentarConfirmarEdicao()) return;
+    toast('Assinatura salva no Firestore.');
     openOsDetails(os);
   });
   signatureCanvasState = { canvas, ctx };
