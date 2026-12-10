@@ -7,6 +7,17 @@ import {
 const SDK_VERSION = '12.14.0';
 // Usuários de Authentication são geridos separadamente; nunca gravar usuários legados com senhas.
 const DATA_COLLECTIONS = ['clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
+// Lista mínima de coleções por função. Ainda não separa campos financeiros
+// dentro dos documentos de OS; essa migração é necessária antes da produção.
+const ROLE_COLLECTIONS = Object.freeze({
+  ADMIN: DATA_COLLECTIONS,
+  GESTOR: DATA_COLLECTIONS,
+  ATENDENTE: ['clientes','veiculos','servicos','pecas','ordens',
+    'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'],
+  MECANICO: ['clientes','veiculos','servicos','ordens',
+    'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'],
+  FINANCEIRO: ['clientes','veiculos','servicos','pecas','ordens']
+});
 
 let firebaseApp = null;
 let firestore = null;
@@ -164,25 +175,26 @@ export const firebaseStore = {
       servicosCatalogo: []
     };
 
-    for (const name of DATA_COLLECTIONS) {
-      const snapshot = await fb.getDocs(this.collectionRef(name));
-      loaded[name] = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-    }
-
-    // Consulta somente o próprio vínculo; a listagem geral requer perfil de gestão.
+    // Autoriza primeiro e somente então consulta os dados necessários ao perfil.
     const currentUid = fb.getAuth(firebaseApp).currentUser?.uid;
     if (!currentUid) throw new Error('Sessão Firebase encerrada. Entre novamente.');
     const myMembership = await fb.getDoc(this.docRef('membros', currentUid));
     if (!myMembership.exists() || myMembership.data().ativo !== true)
       throw new Error('Conta não vinculada à oficina ou acesso bloqueado.');
     const own = myMembership.data();
-    let membros = [{ id:currentUid, nome:own.nome, email:own.email,
-      perfil:own.perfil, ativo:own.ativo, criadoEm:own.criadoEm }];
+    const collections = ROLE_COLLECTIONS[own.perfil];
+    if (!collections) throw new Error('Perfil não reconhecido para esta oficina.');
+    for (const name of collections) {
+      const snapshot = await fb.getDocs(this.collectionRef(name));
+      loaded[name] = snapshot.docs.map(d => ({ id:d.id,...d.data() }));
+    }
+    let membros = [{id:currentUid,nome:own.nome,email:own.email,
+      perfil:own.perfil,ativo:own.ativo,criadoEm:own.criadoEm}];
     if (own.perfil === 'ADMIN' || own.perfil === 'GESTOR') {
       const memberSnapshot = await fb.getDocs(this.collectionRef('membros'));
       membros = memberSnapshot.docs.map(doc => {
-        const { nome, email, perfil, ativo, criadoEm } = doc.data();
-        return { id:doc.id, nome, email, perfil, ativo, criadoEm };
+        const {nome,email,perfil,ativo,criadoEm} = doc.data();
+        return {id:doc.id,nome,email,perfil,ativo,criadoEm};
       });
     }
     // Preserva os IDs antigos dos mecânicos apenas para o administrador
