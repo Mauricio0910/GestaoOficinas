@@ -99,3 +99,25 @@ O sistema público segue **15.8**; esta etapa é desenvolvimento e testes em bra
 - Criar etapa de importação com backup completo e validação de contagens/atribuições por UID, executável somente após aprovação explícita.
 - A implementação atual concilia **diagnóstico**, não o checklist completo nem etapas de execução; não há sincronização bidirecional irrestrita por motivo de segurança.
 - Permanecer na versão pública **15.8**, sem mexer nas regras Firestore enquanto a migração não for homologada.
+
+## Atualização de 10/12/2026 — Quinta rodada: pré-importação estrita do histórico
+
+Arquivos:
+- `scripts/preparar-os-tecnicas.mjs`: produz projeções locais a partir do backup completo e de um mapeamento de IDs antigos para UIDs Firebase. **Não gera `ordensTecnicas.json` se algum ID for duplicado ou uma OS tiver mecânico sem UID mapeado.**
+- `scripts/validar-plano-os.mjs`: compara todas as identidades da origem com as projeções, verifica perfis `MECANICO` **ativos**, detecta UIDs repetidos e bloqueia sobreposição com documentos técnicos existentes.
+- `scripts/testar-plano-os.mjs`: casos de aprovação, UID inativo, perfil incorreto, destino preexistente, projeção parcial, IDs duplicados e diagnóstico de origem faltante.
+- `ordens-projecoes.js`: também valida campos aninhados do checklist/inspeção, impedindo inserção de custos e comissões fora da lista permitida.
+
+### Execução somente OFFLINE, em computador autorizado
+Guardar `backup.json`, `mapeamento-uid.json`, `membros.json` e `existentes.json` **fora da pasta do GitHub**, com proteção de acesso. Os arquivos `membros.json` e `existentes.json` precisam ser exportações atualizadas do **mesmo tenant**, sem senhas. A lista de membros deve conter UID, perfil e ativo.
+
+```sh
+node scripts/preparar-os-tecnicas.mjs backup.json mapeamento-uid.json migracao-privada
+node scripts/validar-plano-os.mjs migracao-privada/ordensTecnicas.json backup.json membros.json existentes.json
+```
+
+O segundo comando só deve ser usado se o primeiro produziu `ordensTecnicas.json` e retornou `prontoParaPreValidacao=true`. O resultado apresenta `prontoParaImportacao`, SHA-256 do conjunto e pendências. **Isto não envia nada ao Firebase e não constitui autorização para executar a importação.**
+
+Não usar `existentes.json=[]` por conveniência: é obrigatório exportar e conferir a coleção de destino efetiva antes do pré-voo. Se a coleção estiver vazia, o arquivo `[]` deverá representar a consulta real ao tenant correto. Havendo registros preexistentes, a importação é bloqueada por padrão para evitar sobrescrita.
+
+Após o pré-voo: revisar amostras de OS e fotos, backup restaurável, executar testes em Firebase Emulator e ensaio com duas contas; só então preparar autorização de migração na oficina real. Nenhum dado de produção foi migrado nesta rodada.
