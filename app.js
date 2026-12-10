@@ -650,7 +650,23 @@ function exibirErroPersistencia(message) {
 }
 
 async function persistDb() {
-  return await saveDb();
+  const saved = await saveDb();
+  if (saved !== true) throw new Error('Os dados ainda não foram confirmados pelo Firebase. Atualize a página antes de continuar.');
+  return true;
+}
+
+async function confirmarEFechar(mensagem) {
+  try {
+    await persistDb();
+    closeModal();
+    renderAll();
+    toast(mensagem);
+    return true;
+  } catch (err) {
+    console.error('Falha ao confirmar operação:', err);
+    exibirErroPersistencia('A operação não foi confirmada no servidor. Recarregue a página antes de editar novamente.');
+    return false;
+  }
 }
 
 function syncInspectionToOs(os, entrada) {
@@ -706,7 +722,7 @@ function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
     dadosDepois: dadosDepois ? JSON.parse(JSON.stringify(dadosDepois)) : null,
     data: nowIso()
   });
-  saveDb();
+  // Quem realizou a alteração confirma os dados; sem gravações paralelas.
 }
 
 async function openAuthenticatedApp(firebaseUser) {
@@ -1222,7 +1238,7 @@ function openOsForm(existing = null) {
     const form = $('#formOs');
     form.clienteId.addEventListener('change', () => filterVehicleOptions(form));
     filterVehicleOptions(form);
-    form.addEventListener('submit', ev => {
+    form.addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(form);
       if (isEdit) {
@@ -1233,9 +1249,8 @@ function openOsForm(existing = null) {
         existing.previsaoEntrega = fd.get('previsaoEntrega');
         existing.reclamacao = fd.get('reclamacao');
         existing.diagnostico = fd.get('diagnostico');
-        saveDb();
         logAction('ordens_servico', existing.id, 'ALTERAR', before, existing);
-        toast('OS atualizada.');
+
       } else {
         const os = {
           id: uuid(),
@@ -1259,12 +1274,10 @@ function openOsForm(existing = null) {
           faturadoEm: ''
         };
         db.ordens.unshift(os);
-        saveDb();
         logAction('ordens_servico', os.id, 'CRIAR', null, os);
-        toast(`OS #${os.numero} criada.`);
+
       }
-      closeModal();
-      renderAll();
+      await confirmarEFechar(isEdit ? 'OS atualizada.' : 'Ordem de serviço criada no Firestore.');
     });
   });
 }
@@ -2137,7 +2150,7 @@ function openStatusForm(os) {
       <button class="btn primary" type="submit">Salvar status</button>
     </form>
   `, () => {
-    $('#formStatus').addEventListener('submit', ev => {
+    $('#formStatus').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const novo = fd.get('status');
@@ -2149,11 +2162,8 @@ function openStatusForm(os) {
       if (novo === 'FINALIZADA') os.dataFechamento = nowIso();
       if (novo === 'FATURADA') os.faturadoEm = nowIso();
       if (novo === 'APROVADA') os.aprovadoEm = nowIso();
-      saveDb();
       logAction('ordens_servico', os.id, 'ALTERAR_STATUS', before, os);
-      closeModal();
-      renderAll();
-      toast('Status alterado.');
+      await confirmarEFechar('Status alterado no Firestore.');
     });
   });
 }
@@ -2252,7 +2262,7 @@ function openClienteForm(c = null) {
       <label class="full"><input type="checkbox" name="consentimentoLgpd" ${c?.consentimentoLgpd ? 'checked' : ''}> Cliente autorizou armazenamento dos dados e contato</label>
       <button class="btn primary" type="submit">Salvar</button>
     </form>`, () => {
-    $('#formCliente').addEventListener('submit', ev => {
+    $('#formCliente').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const obj = {
@@ -2274,7 +2284,7 @@ function openClienteForm(c = null) {
         db.clientes.push(obj);
         logAction('clientes', obj.id, 'CRIAR', null, obj);
       }
-      saveDb(); closeModal(); renderAll(); toast('Cliente salvo.');
+      await confirmarEFechar('Cliente salvo.');
     });
   });
 }
@@ -2466,7 +2476,7 @@ function openVeiculoForm(v = null, prefill = null) {
     form.anoModelo.addEventListener('change', syncCatalogFields);
     syncCatalogFields();
 
-    form.addEventListener('submit', ev => {
+    form.addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const cat = getCatalogItem(fd.get('catalogoId'));
@@ -2500,7 +2510,7 @@ function openVeiculoForm(v = null, prefill = null) {
         db.veiculos.push(obj);
         logAction('veiculos', obj.id, 'CRIAR', null, obj);
       }
-      saveDb(); closeModal(); renderAll(); toast('Veículo salvo.');
+      await confirmarEFechar('Veículo salvo.');
     });
   });
 }
@@ -2525,13 +2535,13 @@ function openServicoForm(s = null) {
       <label><input type="checkbox" name="ativo" ${s?.ativo !== false ? 'checked' : ''}> Ativo</label>
       <button class="btn primary" type="submit">Salvar</button>
     </form>`, () => {
-    $('#formServico').addEventListener('submit', ev => {
+    $('#formServico').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const obj = { descricao: fd.get('descricao'), valorPadrao: Number(fd.get('valorPadrao')||0), garantiaDias: Number(fd.get('garantiaDias')||0), comissaoPercentual: Number(fd.get('comissaoPercentual')||0), ativo: fd.get('ativo') === 'on' };
       if (s) { const before = JSON.parse(JSON.stringify(s)); Object.assign(s,obj); logAction('servicos',s.id,'ALTERAR',before,s); }
       else { obj.id=uuid(); db.servicos.push(obj); logAction('servicos',obj.id,'CRIAR',null,obj); }
-      saveDb(); closeModal(); renderAll(); toast('Serviço salvo.');
+      await confirmarEFechar('Serviço salvo.');
     });
   });
 }
@@ -2557,13 +2567,13 @@ function openPecaForm(p = null) {
       <label><input type="checkbox" name="ativo" ${p?.ativo !== false ? 'checked' : ''}> Ativo</label>
       <button class="btn primary" type="submit">Salvar</button>
     </form>`, () => {
-    $('#formPeca').addEventListener('submit', ev => {
+    $('#formPeca').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const obj = { sku: fd.get('sku'), descricao: fd.get('descricao'), custo: Number(fd.get('custo')||0), precoVenda: Number(fd.get('precoVenda')||0), estoqueAtual: Number(fd.get('estoqueAtual')||0), estoqueMinimo: Number(fd.get('estoqueMinimo')||0), ativo: fd.get('ativo') === 'on' };
       if (p) { const before = JSON.parse(JSON.stringify(p)); Object.assign(p,obj); logAction('pecas',p.id,'ALTERAR',before,p); }
       else { obj.id=uuid(); db.pecas.push(obj); logAction('pecas',obj.id,'CRIAR',null,obj); }
-      saveDb(); closeModal(); renderAll(); toast('Peça salva.');
+      await confirmarEFechar('Peça salva.');
     });
   });
 }
