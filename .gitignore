@@ -1,0 +1,10 @@
+# Dados pessoais, backups e resultados de migração nunca devem ir ao repositório.
+private-migration/
+migracao-privada/
+*.backup.json
+*.firebase-backup.json
+mapeamento-uid.json
+node_modules/
+.env
+.env.*
+!.env.example

@@ -8,6 +8,7 @@ import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 import { loginFirebase, restoreFirebase, logoutFirebase, recuperarSenhaFirebase } from './auth-firebase.js';
 import { meuVinculo, listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
+import { podeVerAba, abasPerfil, podeExcluir, podeCriar, podeEditarItensOs, podeAlterarStatus, statusPermitidos } from './perfis-acesso.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -429,6 +430,7 @@ function normalizeDb(database) {
   d.servicos = Array.isArray(d.servicos) ? d.servicos : [];
   d.pecas = Array.isArray(d.pecas) ? d.pecas : [];
   d.ordens = Array.isArray(d.ordens) ? d.ordens : [];
+  d.ordensTecnicas = Array.isArray(d.ordensTecnicas) ? d.ordensTecnicas : [];
   d.logs = Array.isArray(d.logs) ? d.logs : [];
   d.catalogoVeiculos = mergeCatalogs(Array.isArray(d.catalogoVeiculos) && d.catalogoVeiculos.length ? d.catalogoVeiculos : vehicleCatalog());
   const defaultPartCatalog = Object.entries(inspectionCatalogByType()).flatMap(([tipoVeiculo, partes]) => partes.map(p => ({ ...p, tipoVeiculo, id: `${tipoVeiculo}-${p.key}` })));
@@ -614,8 +616,14 @@ function saveDb() {
     const snapshot = JSON.parse(JSON.stringify({ ...db, session: null }));
     // Evita manter uma cópia nova dos dados de clientes em cache local.
     return firebaseStore.save(snapshot).catch(err => {
-      console.error(err);
-      toast('Não foi possível salvar no Firebase. Alterações mantidas no cache local.');
+      console.error('Falha ao gravar dados da oficina:', err);
+      const message = String(err?.message || '');
+      const critical = message.includes('CONFLITO_DE_EDICAO') || message.includes('Gravação suspensa');
+      const notice = critical
+        ? 'Conflito de edição: outra pessoa alterou dados nesta oficina. Não foi gravado. Recarregue o sistema para obter os dados atuais.'
+        : 'Falha ao salvar dados no Firestore. Não continue editando até recuperar a conexão e atualizar a página.';
+      toast(notice);
+      exibirErroPersistencia(notice);
       return false;
     });
   }
@@ -623,8 +631,53 @@ function saveDb() {
   return Promise.reject(new Error('Banco de dados remoto não disponível.'));
 }
 
+function exibirErroPersistencia(message) {
+  let element = document.getElementById('erroPersistencia');
+  if (!element) {
+    element = document.createElement('div');
+    element.id = 'erroPersistencia';
+    element.setAttribute('role','alert');
+    element.style.cssText = 'position:fixed;bottom:12px;left:12px;right:12px;z-index:99999;background:#7f1d1d;color:white;border-radius:12px;padding:14px 18px;box-shadow:0 8px 30px #0004';
+    document.body.appendChild(element);
+  }
+  element.textContent = message + ' Use o botão Recarregar para obter a versão mais recente.';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.textContent = 'Recarregar agora';
+  button.className = 'btn';
+  button.style.marginLeft = '12px';
+  button.addEventListener('click',()=>window.location.reload());
+  element.appendChild(button);
+}
+
 async function persistDb() {
-  return await saveDb();
+  const saved = await saveDb();
+  if (saved !== true) throw new Error('Os dados ainda não foram confirmados pelo Firebase. Atualize a página antes de continuar.');
+  return true;
+}
+
+async function tentarConfirmarEdicao() {
+  try {
+    await persistDb();
+    return true;
+  } catch(error) {
+    exibirErroPersistencia('Não foi possível confirmar esta alteração. Recarregue a página para obter os dados atuais.');
+    return false;
+  }
+}
+
+async function confirmarEFechar(mensagem) {
+  try {
+    await persistDb();
+    closeModal();
+    renderAll();
+    toast(mensagem);
+    return true;
+  } catch (err) {
+    console.error('Falha ao confirmar operação:', err);
+    exibirErroPersistencia('A operação não foi confirmada no servidor. Recarregue a página antes de editar novamente.');
+    return false;
+  }
 }
 
 function syncInspectionToOs(os, entrada) {
@@ -669,8 +722,10 @@ function updateStorageStatus() {
 }
 
 function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
+  // UID no ID permite que o funcionário consulte somente o próprio documento
+  // para a transação, sem autorizar listagem de logs de colegas.
   db.logs.unshift({
-    id: uuid(),
+    id: (currentUser?.id || 'sistema') + '__' + uuid(),
     entidade,
     idEntidade,
     acao,
@@ -680,7 +735,7 @@ function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
     dadosDepois: dadosDepois ? JSON.parse(JSON.stringify(dadosDepois)) : null,
     data: nowIso()
   });
-  saveDb();
+  // Quem realizou a alteração confirma os dados; sem gravações paralelas.
 }
 
 async function openAuthenticatedApp(firebaseUser) {
@@ -797,13 +852,33 @@ function showMain() {
   $('#mainView').classList.remove('hidden');
   $('#empresaNome').textContent = db.config.nomeFantasia;
   $('#currentUserBadge').textContent = `${currentUser.nome} · ${currentUser.perfil}`;
-  const usersTab = $('#navTabs button[data-tab="usuarios"]');
-  if (usersTab) usersTab.hidden = currentUser.perfil !== 'ADMIN';
-  selectTab(activeTab === 'usuarios' && currentUser.perfil !== 'ADMIN' ? 'dashboard' : activeTab);
+  $$('#navTabs button[data-tab]').forEach(button => {
+    const bloqueado = !podeVerAba(currentUser.perfil, button.dataset.tab);
+    button.hidden = bloqueado;
+    button.classList.toggle('hidden', bloqueado);
+  });
+  for(const [id,colecao] of [
+    ['btnNovaOs','ordens'],['btnNovoCliente','clientes'],
+    ['btnNovoVeiculo','veiculos'],['btnNovoServico','servicos'],
+    ['btnNovaPeca','pecas']]) {
+    const button = $('#'+id);
+    if (button) {
+      const bloqueado = !podeCriar(currentUser.perfil,colecao);
+      button.hidden = bloqueado;
+      button.classList.toggle('hidden', bloqueado);
+    }
+  }
+  const initial = podeVerAba(currentUser.perfil, activeTab)
+    ? activeTab : abasPerfil(currentUser.perfil)[0];
+  if (!initial) {
+    toast('Perfil sem permissões de acesso. Solicite a revisão ao administrador.');
+    return;
+  }
+  selectTab(initial);
 }
 
 function selectTab(tab) {
-  if (tab === 'usuarios' && currentUser?.perfil !== 'ADMIN') return;
+  if (!podeVerAba(currentUser?.perfil, tab)) return;
   activeTab = tab;
   $$('#navTabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   $$('.tab').forEach(t => t.classList.remove('active'));
@@ -840,20 +915,15 @@ function bindCrudButtons() {
   $('#btnNovoVeiculo').addEventListener('click', () => openVeiculoForm());
   $('#btnNovoServico').addEventListener('click', () => openServicoForm());
   $('#btnNovaPeca').addEventListener('click', () => openPecaForm());
-  $('#btnNovoUsuario').addEventListener('click', () => openUsuarioForm());
+  $('#btnNovoUsuario').addEventListener('click', () => { if (currentUser?.perfil === 'ADMIN') openUsuarioForm(); });
   $('#btnLimparLogs').addEventListener('click', () => {
-    if (confirm('Deseja limpar todos os logs locais deste MVP?')) {
-      db.logs = [];
-      saveDb();
-      renderLogs();
-      toast('Logs limpos.');
-    }
+    toast('Exclusão de logs desativada para preservar a auditoria da oficina.');
   });
   $('#btnExportComissao').addEventListener('click', exportComissoesCsv);
 }
 
 function bindConfig() {
-  $('#formConfig').addEventListener('submit', ev => {
+  $('#formConfig').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const before = { ...db.config };
@@ -867,10 +937,10 @@ function bindConfig() {
       garantiaPadraoDias: Number(fd.get('garantiaPadraoDias') || 0),
       comissaoPadrao: Number(fd.get('comissaoPadrao') || 0)
     };
-    saveDb();
     logAction('config', null, 'ALTERAR', before, db.config);
+    if (!await tentarConfirmarEdicao()) return;
     $('#empresaNome').textContent = db.config.nomeFantasia;
-    toast('Configurações salvas.');
+    toast('Configurações salvas no Firestore.');
   });
 
   const formLicenca = $('#formLicenca');
@@ -886,10 +956,10 @@ function bindConfig() {
         licencaTenant: String(fd.get('licencaTenant') || 'oficina_demo').trim(),
         licencaDeviceId: String(fd.get('licencaDeviceId') || getDeviceId()).trim()
       };
-      await saveDb();
       logAction('licenciamento', null, 'SALVAR_CONFIG_LICENCA', before, db.config);
+      if (!await tentarConfirmarEdicao()) return;
       renderLicencaStatus();
-      toast('Configuração de licenciamento salva.');
+      toast('Configuração de licenciamento salva no Firestore.');
     });
 
     const btnValidar = $('#btnValidarLicenca');
@@ -1079,7 +1149,93 @@ function renderDashboard() {
 
 
 
+// Tela isolada para operacional: não consome a OS comercial nem seus preços.
+function renderOrdensTecnicas() {
+  const filtro = String($('#filtroOs')?.value || '').toLowerCase();
+  const dados = (db.ordensTecnicas || []).filter(os =>
+    !filtro || [os.numero,os.status,os.clienteResumo?.nome,
+      os.veiculoResumo?.placa,os.veiculoResumo?.modelo]
+      .some(x => String(x||'').toLowerCase().includes(filtro)));
+  const destino = $('#listaOs');
+  destino.innerHTML = dados.map(os=>`
+    <article class="os-card">
+      <div class="os-head">
+        <div>
+          <h3 class="os-title">OS #${escapeHtml(os.numero||'-')}</h3>
+          <p class="hint">${escapeHtml(os.veiculoResumo?.marca||'')} ${escapeHtml(os.veiculoResumo?.modelo||'')}
+          · Placa: ${escapeHtml(os.veiculoResumo?.placa||'-')}</p>
+          <p class="hint">Cliente: ${escapeHtml(os.clienteResumo?.nome||'-')}</p>
+          <p>${escapeHtml(os.reclamacao||'Sem reclamação informada.')}</p>
+        </div>
+        <span class="pill ${escapeHtml(os.status||'ABERTA')}">
+          ${escapeHtml(statusLabels[os.status]||os.status||'OS')}</span>
+      </div>
+      <div class="actions">
+        <button class="btn small" data-tech-os="${escapeHtml(os.id)}">Visualizar diagnóstico</button>
+      </div>
+    </article>`).join('') ||
+    '<div class="card"><p class="hint">Não existem ordens técnicas disponíveis para este usuário. A migração de OS pode ainda estar pendente.</p></div>';
+  $$('[data-tech-os]',destino).forEach(button=>
+    button.addEventListener('click',()=>abrirOrdemTecnica(button.dataset.techOs)));
+}
+
+function abrirOrdemTecnica(id) {
+  const os=(db.ordensTecnicas||[]).find(x=>x.id===id);
+  if(!os) return toast('Ordem técnica não encontrada.');
+  const canEdit=currentUser?.perfil==='MECANICO';
+  openModal('OS técnica #'+String(os.numero||''),`
+    <div class="form-grid">
+      <p class="hint full">Esta visualização não contém valores, custos ou comissões.</p>
+      <div class="full"><b>Reclamação:</b> ${escapeHtml(os.reclamacao||'-')}</div>
+      <div class="full"><b>Veículo:</b> ${escapeHtml(os.veiculoResumo?.marca||'')}
+        ${escapeHtml(os.veiculoResumo?.modelo||'')} · ${escapeHtml(os.veiculoResumo?.placa||'-')}</div>
+      <label class="full">Diagnóstico técnico
+        <textarea id="diagnosticoProjecao" maxlength="5000"
+          ${canEdit ? '' : 'readonly'}>${escapeHtml(os.diagnostico||'')}</textarea>
+      </label>
+      ${canEdit ? '<button id="btnSalvarDiagnosticoTech" class="btn primary" type="button">Salvar diagnóstico</button>' : ''}
+      <div class="full">
+        <button id="btnFotosTecnicas" class="btn" type="button">Fotos da OS</button>
+        <div id="galeriaFotosTecnicas" class="hidden" aria-live="polite"></div>
+      </div>
+    </div>`,()=>{
+      const abrirFotos=$('#btnFotosTecnicas');
+      abrirFotos?.addEventListener('click', async()=>{
+        const galeria=$('#galeriaFotosTecnicas');
+        if(!galeria)return;
+        const aberto=!galeria.classList.contains('hidden');
+        galeria.classList.toggle('hidden',aberto);
+        abrirFotos.textContent=aberto?'Fotos da OS':'Ocultar fotos';
+        if(!aberto){
+          abrirFotos.disabled=true;
+          try{await mountFotosOS(os.id,galeria,{readOnly:currentUser?.perfil==='ATENDENTE'});}
+          catch(error){
+            console.error('Não foi possível consultar fotos da OS técnica',error);
+            galeria.textContent='Não foi possível consultar fotografias: '+String(error?.message||error);
+          }finally{abrirFotos.disabled=false;}
+        }
+      });
+      const button=$('#btnSalvarDiagnosticoTech');
+      if(!button)return;
+      button.addEventListener('click',async()=>{
+        button.disabled=true;
+        os.diagnostico=String($('#diagnosticoProjecao').value||'').slice(0,5000);
+        os.atualizadoEm=nowIso();
+        os.atualizadoPor=currentUser.id;
+        // Grava somente campos da projeção técnica; sem acesso à OS comercial.
+        if(await tentarConfirmarEdicao()){
+          closeModal();
+          renderOrdensTecnicas();
+          toast('Diagnóstico técnico confirmado no Firestore.');
+        }else button.disabled=false;
+      });
+    });
+}
+
 function renderOrdens() {
+  if (currentUser?.perfil === 'MECANICO' || currentUser?.perfil === 'ATENDENTE') {
+    return renderOrdensTecnicas();
+  }
   const filtro = ($('#filtroOs').value || '').toLowerCase();
   let ordens = [...db.ordens].sort((a,b) => Number(b.numero) - Number(a.numero));
   if (filtro) {
@@ -1115,6 +1271,11 @@ function renderOsCard(o) {
     <div class="actions">
       <button class="btn small" data-action="view" data-id="${o.id}">Abrir</button>
       <button class="btn small" data-action="status" data-id="${o.id}">Alterar status</button>
+      ${['ADMIN','GESTOR'].includes(currentUser?.perfil) &&
+        (db.ordensTecnicas||[]).some(t=>t.id===o.id
+          && typeof t.diagnosticoOrigem==='string'
+          && String(t.diagnostico||'')!==String(t.diagnosticoOrigem||''))
+        ? `<button class="btn small primary" data-action="sync-tech" data-id="${o.id}">Conciliar diagnóstico</button>` : ''}
       <button class="btn small" data-action="pdf" data-id="${o.id}">PDF</button>
       <button class="btn small" data-action="garantia" data-id="${o.id}">Garantia</button>
       <button class="btn small danger" data-action="delete" data-id="${o.id}">Excluir</button>
@@ -1122,23 +1283,37 @@ function renderOsCard(o) {
   </article>`;
 }
 
-function handleOsAction(ev) {
+async function handleOsAction(ev) {
   const { action, id } = ev.currentTarget.dataset;
   const os = db.ordens.find(o => o.id === id);
   if (!os) return;
   if (action === 'view') openOsDetails(os);
-  if (action === 'status') openStatusForm(os);
-  if (action === 'pdf') gerarPdfOs(os);
-  if (action === 'garantia') gerarGarantia(os);
-  if (action === 'delete') {
-    if (confirm(`Excluir OS #${os.numero}?`)) {
-      const before = { ...os };
-      db.ordens = db.ordens.filter(o => o.id !== id);
-      saveDb();
-      logAction('ordens_servico', id, 'EXCLUIR', before, null);
-      renderOrdens();
-      toast('OS excluída.');
+  if (action === 'status' && podeAlterarStatus(currentUser?.perfil)) openStatusForm(os);
+  if (action === 'sync-tech') {
+    if(!['ADMIN','GESTOR'].includes(currentUser?.perfil))
+      return toast('Seu perfil não pode conciliar diagnósticos.');
+    if(!confirm('Conciliar o diagnóstico técnico da OS #'+os.numero+' com a visão gerencial? O sistema verificará conflitos.'))return;
+    const button=ev.currentTarget;
+    button.disabled=true;
+    try {
+      const result=await firebaseStore.reconciliarDiagnosticoTecnico(os.id);
+      if(result.updated) {
+        alert('Diagnóstico conciliado e auditado no Firebase. A tela será atualizada.');
+        window.location.reload();
+      } else {
+        toast('Não existem alterações técnicas pendentes nesta OS.');
+        button.disabled=false;
+      }
+    } catch(error) {
+      console.error('Erro na conciliação técnica:',error);
+      exibirErroPersistencia('Conciliação bloqueada: '+String(error?.message||error));
+      button.disabled=false;
     }
+  }
+  if (action === 'pdf') gerarPdfOs(os);
+  if (action === 'garantia' && podeEditarItensOs(currentUser?.perfil)) gerarGarantia(os);
+  if (action === 'delete') {
+    toast('Exclusão de OS indisponível nesta fase para preservar fotos e histórico. Use cancelamento com justificativa.');
   }
 }
 
@@ -1156,6 +1331,7 @@ function closeModal() {
 }
 
 function openOsForm(existing = null) {
+  if(!podeCriar(currentUser?.perfil,'ordens')) return toast('Seu perfil não permite cadastrar ou editar ordens comerciais.');
   const isEdit = !!existing;
   const clientesOpts = db.clientes.map(c => `<option value="${c.id}" ${existing?.clienteId === c.id ? 'selected' : ''}>${escapeHtml(c.nome)}</option>`).join('');
   const veiculosOpts = db.veiculos.map(v => {
@@ -1188,7 +1364,7 @@ function openOsForm(existing = null) {
     const form = $('#formOs');
     form.clienteId.addEventListener('change', () => filterVehicleOptions(form));
     filterVehicleOptions(form);
-    form.addEventListener('submit', ev => {
+    form.addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(form);
       if (isEdit) {
@@ -1199,9 +1375,8 @@ function openOsForm(existing = null) {
         existing.previsaoEntrega = fd.get('previsaoEntrega');
         existing.reclamacao = fd.get('reclamacao');
         existing.diagnostico = fd.get('diagnostico');
-        saveDb();
         logAction('ordens_servico', existing.id, 'ALTERAR', before, existing);
-        toast('OS atualizada.');
+
       } else {
         const os = {
           id: uuid(),
@@ -1225,12 +1400,10 @@ function openOsForm(existing = null) {
           faturadoEm: ''
         };
         db.ordens.unshift(os);
-        saveDb();
         logAction('ordens_servico', os.id, 'CRIAR', null, os);
-        toast(`OS #${os.numero} criada.`);
+
       }
-      closeModal();
-      renderAll();
+      await confirmarEFechar(isEdit ? 'OS atualizada.' : 'Ordem de serviço criada no Firestore.');
     });
   });
 }
@@ -1356,9 +1529,8 @@ function openOsDetails(os) {
     $('#btnEditarOs').addEventListener('click', () => openOsForm(os));
     $('#btnStatusOs').addEventListener('click', () => openStatusForm(os));
     $('#btnPdfOs').addEventListener('click', () => gerarPdfOs(os));
-    $('#btnGerarGarantia').addEventListener('click', () => {
-      gerarGarantia(os, false);
-      $('#garantiaPreview').innerHTML = garantiaHtml(os);
+    $('#btnGerarGarantia').addEventListener('click', async () => {
+      if (await gerarGarantia(os, false)) $('#garantiaPreview').innerHTML = garantiaHtml(os);
     });
     bindItensOs(os);
     bindChecklist(os);
@@ -1367,7 +1539,14 @@ function openOsDetails(os) {
 
 function bindItensOs(os) {
   renderItensOsTable(os);
-  $('#formAddServico').addEventListener('submit', ev => {
+  if(!podeEditarItensOs(currentUser?.perfil)) {
+    for(const id of ['formAddServico','formAddPeca']) {
+      const form=$('#'+id);
+      if(form)form.hidden=true;
+    }
+    return;
+  }
+  $('#formAddServico').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const serv = getServico(fd.get('servicoId'));
@@ -1382,13 +1561,13 @@ function bindItensOs(os) {
       valorUnitario: Number(serv.valorPadrao),
       comissaoPercentual: Number(serv.comissaoPercentual || db.config.comissaoPadrao || 0)
     });
-    saveDb();
     logAction('ordens_servico', os.id, 'ADICIONAR_SERVICO', before, os);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
-    toast('Serviço adicionado.');
+    toast('Serviço adicionado no Firestore.');
   });
 
-  $('#formAddPeca').addEventListener('submit', ev => {
+  $('#formAddPeca').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
     const peca = getPeca(fd.get('pecaId'));
@@ -1407,11 +1586,11 @@ function bindItensOs(os) {
       valorUnitario: Number(peca.precoVenda)
     });
     peca.estoqueAtual = Number(peca.estoqueAtual) - qtd;
-    saveDb();
     logAction('ordens_servico', os.id, 'ADICIONAR_PECA', beforeOs, os);
     logAction('pecas', peca.id, 'BAIXA_ESTOQUE_OS', beforePeca, peca);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
-    toast('Peça adicionada e estoque baixado.');
+    toast('Peça adicionada e estoque baixado no Firestore.');
   });
 }
 
@@ -1437,23 +1616,23 @@ function renderItensOsTable(os) {
         <tfoot><tr><th colspan="4">Total geral</th><th>${money(total.total)}</th><th colspan="2"></th></tr></tfoot>
       </table>
     </div>`;
-  $$('[data-remove-serv]').forEach(btn => btn.addEventListener('click', () => {
+  $('[data-remove-serv]').forEach(btn => btn.addEventListener('click', async () => {
     const before = JSON.parse(JSON.stringify(os));
     os.servicos = os.servicos.filter(s => s.id !== btn.dataset.removeServ);
-    saveDb();
     logAction('ordens_servico', os.id, 'REMOVER_SERVICO', before, os);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
   }));
-  $$('[data-remove-peca]').forEach(btn => btn.addEventListener('click', () => {
+  $('[data-remove-peca]').forEach(btn => btn.addEventListener('click', async () => {
     const item = os.pecas.find(p => p.id === btn.dataset.removePeca);
     const peca = getPeca(item?.pecaId);
     const beforeOs = JSON.parse(JSON.stringify(os));
     const beforePeca = peca ? JSON.parse(JSON.stringify(peca)) : null;
     os.pecas = os.pecas.filter(p => p.id !== btn.dataset.removePeca);
     if (peca && item) peca.estoqueAtual = Number(peca.estoqueAtual) + Number(item.quantidade);
-    saveDb();
     logAction('ordens_servico', os.id, 'REMOVER_PECA', beforeOs, os);
     if (peca) logAction('pecas', peca.id, 'ESTORNO_ESTOQUE_OS', beforePeca, peca);
+    if (!await tentarConfirmarEdicao()) return;
     renderItensOsTable(os);
   }));
 }
@@ -2078,23 +2257,27 @@ function initSignaturePad(os) {
   canvas.addEventListener('touchmove', move, { passive:false });
   canvas.addEventListener('touchend', end);
   $('#btnLimparAssinatura').addEventListener('click', () => ctx.clearRect(0,0,canvas.width,canvas.height));
-  $('#btnSalvarAssinatura').addEventListener('click', () => {
+  $('#btnSalvarAssinatura').addEventListener('click', async () => {
     const before = JSON.parse(JSON.stringify(os));
     os.assinaturaCliente = canvas.toDataURL('image/png');
-    saveDb();
     logAction('ordens_servico', os.id, 'ASSINATURA_CLIENTE', before, os);
-    toast('Assinatura salva.');
+    if (!await tentarConfirmarEdicao()) return;
+    toast('Assinatura salva no Firestore.');
     openOsDetails(os);
   });
   signatureCanvasState = { canvas, ctx };
 }
 
 function openStatusForm(os) {
+  if (!podeAlterarStatus(currentUser?.perfil)) return toast('Seu perfil não permite alterar status.');
+  if (currentUser?.perfil === 'MECANICO' && ['FATURADA','CANCELADA'].includes(os.status))
+    return toast('OS encerrada administrativamente: apenas gestor pode alterar esse registro.');
+  const permitidos = statusPermitidos(currentUser.perfil,os.status);
   openModal(`Alterar status da OS #${os.numero}`, `
     <form id="formStatus" class="form-grid">
       <label class="full">Status
         <select name="status">
-          ${Object.entries(statusLabels).map(([key,label]) => `<option value="${key}" ${os.status === key ? 'selected' : ''}>${label}</option>`).join('')}
+          ${Object.entries(statusLabels).filter(([key]) => !permitidos || permitidos.includes(key)).map(([key,label]) => `<option value="${key}" ${os.status === key ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
       </label>
       <label class="full">Motivo/observação
@@ -2103,7 +2286,7 @@ function openStatusForm(os) {
       <button class="btn primary" type="submit">Salvar status</button>
     </form>
   `, () => {
-    $('#formStatus').addEventListener('submit', ev => {
+    $('#formStatus').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const novo = fd.get('status');
@@ -2115,16 +2298,13 @@ function openStatusForm(os) {
       if (novo === 'FINALIZADA') os.dataFechamento = nowIso();
       if (novo === 'FATURADA') os.faturadoEm = nowIso();
       if (novo === 'APROVADA') os.aprovadoEm = nowIso();
-      saveDb();
       logAction('ordens_servico', os.id, 'ALTERAR_STATUS', before, os);
-      closeModal();
-      renderAll();
-      toast('Status alterado.');
+      await confirmarEFechar('Status alterado no Firestore.');
     });
   });
 }
 
-function gerarGarantia(os, openAfter = true) {
+async function gerarGarantia(os, openAfter = true) {
   const before = JSON.parse(JSON.stringify(os));
   const dias = Math.max(...(os.servicos || []).map(s => number(getServico(s.servicoId)?.garantiaDias || db.config.garantiaPadraoDias)), db.config.garantiaPadraoDias);
   const inicio = new Date();
@@ -2138,12 +2318,13 @@ function gerarGarantia(os, openAfter = true) {
     dias,
     termo: termoGarantiaTexto(os, dias, fim)
   };
-  saveDb();
   logAction('garantias', os.id, 'EMITIR_TERMO', before, os);
-  toast('Termo de garantia gerado.');
+  if (!await tentarConfirmarEdicao()) return false;
+  toast('Termo de garantia gerado no Firestore.');
   if (openAfter) {
     openModal(`Garantia OS #${os.numero}`, garantiaHtml(os), () => {});
   }
+  return true;
 }
 
 function termoGarantiaTexto(os, dias, fim) {
@@ -2218,7 +2399,7 @@ function openClienteForm(c = null) {
       <label class="full"><input type="checkbox" name="consentimentoLgpd" ${c?.consentimentoLgpd ? 'checked' : ''}> Cliente autorizou armazenamento dos dados e contato</label>
       <button class="btn primary" type="submit">Salvar</button>
     </form>`, () => {
-    $('#formCliente').addEventListener('submit', ev => {
+    $('#formCliente').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const obj = {
@@ -2240,7 +2421,7 @@ function openClienteForm(c = null) {
         db.clientes.push(obj);
         logAction('clientes', obj.id, 'CRIAR', null, obj);
       }
-      saveDb(); closeModal(); renderAll(); toast('Cliente salvo.');
+      await confirmarEFechar('Cliente salvo.');
     });
   });
 }
@@ -2432,7 +2613,7 @@ function openVeiculoForm(v = null, prefill = null) {
     form.anoModelo.addEventListener('change', syncCatalogFields);
     syncCatalogFields();
 
-    form.addEventListener('submit', ev => {
+    form.addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const cat = getCatalogItem(fd.get('catalogoId'));
@@ -2466,7 +2647,7 @@ function openVeiculoForm(v = null, prefill = null) {
         db.veiculos.push(obj);
         logAction('veiculos', obj.id, 'CRIAR', null, obj);
       }
-      saveDb(); closeModal(); renderAll(); toast('Veículo salvo.');
+      await confirmarEFechar('Veículo salvo.');
     });
   });
 }
@@ -2491,13 +2672,13 @@ function openServicoForm(s = null) {
       <label><input type="checkbox" name="ativo" ${s?.ativo !== false ? 'checked' : ''}> Ativo</label>
       <button class="btn primary" type="submit">Salvar</button>
     </form>`, () => {
-    $('#formServico').addEventListener('submit', ev => {
+    $('#formServico').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const obj = { descricao: fd.get('descricao'), valorPadrao: Number(fd.get('valorPadrao')||0), garantiaDias: Number(fd.get('garantiaDias')||0), comissaoPercentual: Number(fd.get('comissaoPercentual')||0), ativo: fd.get('ativo') === 'on' };
       if (s) { const before = JSON.parse(JSON.stringify(s)); Object.assign(s,obj); logAction('servicos',s.id,'ALTERAR',before,s); }
       else { obj.id=uuid(); db.servicos.push(obj); logAction('servicos',obj.id,'CRIAR',null,obj); }
-      saveDb(); closeModal(); renderAll(); toast('Serviço salvo.');
+      await confirmarEFechar('Serviço salvo.');
     });
   });
 }
@@ -2523,13 +2704,13 @@ function openPecaForm(p = null) {
       <label><input type="checkbox" name="ativo" ${p?.ativo !== false ? 'checked' : ''}> Ativo</label>
       <button class="btn primary" type="submit">Salvar</button>
     </form>`, () => {
-    $('#formPeca').addEventListener('submit', ev => {
+    $('#formPeca').addEventListener('submit', async ev => {
       ev.preventDefault();
       const fd = new FormData(ev.target);
       const obj = { sku: fd.get('sku'), descricao: fd.get('descricao'), custo: Number(fd.get('custo')||0), precoVenda: Number(fd.get('precoVenda')||0), estoqueAtual: Number(fd.get('estoqueAtual')||0), estoqueMinimo: Number(fd.get('estoqueMinimo')||0), ativo: fd.get('ativo') === 'on' };
       if (p) { const before = JSON.parse(JSON.stringify(p)); Object.assign(p,obj); logAction('pecas',p.id,'ALTERAR',before,p); }
       else { obj.id=uuid(); db.pecas.push(obj); logAction('pecas',obj.id,'CRIAR',null,obj); }
-      saveDb(); closeModal(); renderAll(); toast('Peça salva.');
+      await confirmarEFechar('Peça salva.');
     });
   });
 }
@@ -2745,15 +2926,10 @@ function renderConfig() {
 }
 
 function deleteEntity(collection, id, callback, logEntity = collection) {
-  if (!confirm('Confirma exclusão?')) return;
-  const list = db[collection];
-  const item = list.find(x => x.id === id);
-  if (!item) return;
-  db[collection] = list.filter(x => x.id !== id);
-  saveDb();
-  logAction(logEntity, id, 'EXCLUIR', item, null);
-  callback();
-  toast('Registro excluído.');
+  if (!podeExcluir(currentUser?.perfil)) return toast('Seu perfil não permite excluir cadastros.');
+  // A persistência transacional desta fase não apaga documentos ausentes:
+  // não simular uma exclusão que deixaria registros no servidor.
+  toast('Exclusão temporariamente indisponível até habilitar remoção auditada no Firestore.');
 }
 
 function maskDoc(v) {

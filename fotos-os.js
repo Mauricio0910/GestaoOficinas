@@ -64,7 +64,7 @@ async function compress(file) {
   }
 }
 
-async function showGallery(osId, root) {
+async function showGallery(osId, root, options = {}) {
   const svc = await authorized();
   const snap = await svc.fs.getDocs(photoCollection(svc, osId));
   const target = root.querySelector('[data-photo-gallery]');
@@ -81,6 +81,7 @@ async function showGallery(osId, root) {
     img.src = photo.imagem;
     const title = document.createElement('small');
     title.textContent = (photo.categoria || 'Vistoria') + ' · ' + new Date(photo.criadoEm).toLocaleString('pt-BR');
+    const podeExcluir = options.readOnly !== true;
     const deleteButton = document.createElement('button');
     deleteButton.className = 'btn small danger';
     deleteButton.type = 'button';
@@ -90,20 +91,26 @@ async function showGallery(osId, root) {
       try {
         await authorized();
         await svc.fs.deleteDoc(svc.fs.doc(photoCollection(svc, osId), photo.id));
-        await showGallery(osId, root);
+        await showGallery(osId, root, options);
       } catch (err) { message(root, err.message); }
     });
-    box.append(img, title, deleteButton);
+    box.append(img, title);
+    if (podeExcluir) box.append(deleteButton);
     target.append(box);
   }
   message(root, photos.length + '/' + MAX_PHOTOS + ' fotografias nesta OS (Firestore gratuito).');
   return photos.length;
 }
 
-export async function mountFotosOS(osId, root) {
+export async function mountFotosOS(osId, root, options = {}) {
   if (!root) return;
   root.innerHTML = '<article class="card"><h3>Fotos e vistoria do veículo</h3><p class="hint">No celular ou tablet, use Tirar foto para abrir a câmera traseira. Também pode escolher uma fotografia existente. Até 6 fotos por ordem, comprimidas para o Firestore gratuito.</p><form data-photo-upload class="form-grid"><label>Etapa<select name="categoria"><option>Entrada</option><option>Avaria</option><option>Execucao</option><option>Saida</option></select></label><label>Tirar foto com câmera<input type="file" name="camera" accept="image/*" capture="environment"></label><label>Ou escolher imagem existente<input type="file" name="imagem" accept="image/jpeg,image/png,image/webp"></label><div class="full"><img data-photo-preview alt="Prévia da foto escolhida" style="display:none;max-width:280px;max-height:200px;object-fit:contain;border-radius:12px"></div><button data-photo-save type="submit" class="btn primary">Salvar fotografia na OS</button><button data-photo-refresh type="button" class="btn">Atualizar galeria</button></form><p data-photo-message role="status" aria-live="polite"></p><div data-photo-gallery class="os-photo-grid"></div></article>';
   const form = root.querySelector('[data-photo-upload]');
+  if (options.readOnly === true) {
+    form.classList.add('hidden');
+    root.querySelector('p.hint').textContent =
+      'Consulta de fotos da OS. Este perfil não tem permissão para enviar ou excluir imagens.';
+  }
   const camera = form.elements.camera;
   const fileInput = form.elements.imagem;
   const preview = root.querySelector('[data-photo-preview]');
@@ -124,7 +131,7 @@ export async function mountFotosOS(osId, root) {
   }
   camera.addEventListener('change', () => choose(camera.files?.[0], fileInput));
   fileInput.addEventListener('change', () => choose(fileInput.files?.[0], camera));
-  root.querySelector('[data-photo-refresh]').addEventListener('click', () => showGallery(osId, root).catch(err => message(root, err.message)));
+  root.querySelector('[data-photo-refresh]').addEventListener('click', () => showGallery(osId, root, options).catch(err => message(root, err.message)));
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const button = root.querySelector('[data-photo-save]');
@@ -142,10 +149,10 @@ export async function mountFotosOS(osId, root) {
       });
       form.reset();
       choose(null, null);
-      await showGallery(osId, root);
+      await showGallery(osId, root, options);
     } catch (err) { message(root, 'Não foi possível salvar: ' + err.message); }
     finally { button.disabled = false; }
   });
-  try { await showGallery(osId, root); }
+  try { await showGallery(osId, root, options); }
   catch (err) { message(root, 'Não foi possível carregar fotos: ' + err.message); }
 }

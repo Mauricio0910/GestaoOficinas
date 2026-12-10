@@ -30,6 +30,15 @@ service cloud.firestore {
         && vinculo(oficinaId).perfil in ['ADMIN','GESTOR','MECANICO','ATENDENTE'];
     }
 
+    // Documentos legados são comerciais e de uso gerencial.
+    // A equipe operacional somente modifica a coleção ordensTecnicas.
+    function podeCriarColecao(oficinaId, colecao) {
+      return gestor(oficinaId);
+    }
+    function podeAtualizarColecao(oficinaId, colecao) {
+      return gestor(oficinaId);
+    }
+
     // Contas e perfis dentro da oficina. Não contêm senhas.
     match /oficinas/{oficinaId}/membros/{uid} {
       allow get: if autorizado(oficinaId) && (request.auth.uid == uid || gestor(oficinaId));
@@ -52,7 +61,7 @@ service cloud.firestore {
     }
 
     match /oficinas/{oficinaId}/meta/{id} {
-      allow read: if autorizado(oficinaId);
+      allow read: if gestor(oficinaId) || (autorizado(oficinaId) && vinculo(oficinaId).perfil == 'FINANCEIRO');
       allow create, update: if gestor(oficinaId);
       allow delete: if false;
     }
@@ -66,40 +75,112 @@ service cloud.firestore {
 
     // Não adicionar regras genéricas recursivas que liberem /users.
     match /oficinas/{oficinaId}/{colecao}/{id} {
+      // Somente gerência e financeiro acessam documentos comerciais integrais.
+      // ATENDENTE/MECANICO consultam apenas a projeção ordensTecnicas.
       allow read: if autorizado(oficinaId)
-        && colecao in [
-          'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
-          'logs', 'catalogoVeiculos', 'catalogoPartes',
-          'catalogoPecas', 'servicosCatalogo'
-        ];
+        && (gestor(oficinaId)
+          || (vinculo(oficinaId).perfil == 'FINANCEIRO'
+            && colecao in ['clientes','veiculos','ordens','servicos','pecas']));
 
-      allow create, update: if operacional(oficinaId)
+      allow create: if podeCriarColecao(oficinaId, colecao)
         && colecao in [
           'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
           'catalogoVeiculos', 'catalogoPartes',
           'catalogoPecas', 'servicosCatalogo'
         ];
-      allow delete: if gestor(oficinaId)
+      allow update: if podeAtualizarColecao(oficinaId, colecao)
         && colecao in [
           'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
           'catalogoVeiculos', 'catalogoPartes',
           'catalogoPecas', 'servicosCatalogo'
         ];
+      // Remoção de registros e fotos de OS precisa de operação auditada.
+      allow delete: if false;
+    }
+
+    // Documento técnico isolado: não contém serviços, peças, preços ou comissões.
+    // Mecânico só consegue listar OS nas quais está atribuído (consulta array-contains).
+    function camposProjecaoSeguros() {
+      return request.resource.data.keys().hasOnly([
+        'id','numero','status','dataAbertura','previsaoEntrega',
+        'tipoVeiculo','kmEntrada','reclamacao','diagnostico','checklist',
+        'inspecaoTecnica','atualizadoEm','atualizadoPor',
+        'versaoProjecao','clienteResumo','veiculoResumo','mecanicosIds','diagnosticoOrigem'
+      ])
+      && request.resource.data.id is string
+      && request.resource.data.versaoProjecao == 1
+      && request.resource.data.mecanicosIds is list
+      && request.resource.data.clienteResumo is map
+      && request.resource.data.clienteResumo.keys().hasOnly(['nome'])
+      && request.resource.data.veiculoResumo is map
+      && request.resource.data.veiculoResumo.keys().hasOnly(['marca','modelo','placa']);
+    }
+    match /oficinas/{oficinaId}/ordensTecnicas/{osId} {
+      // Mecânico deve consultar com where('mecanicosIds','array-contains',uid).
+      allow get, list: if autorizado(oficinaId)
+        && (gestor(oficinaId)
+          || vinculo(oficinaId).perfil == 'ATENDENTE'
+          || (vinculo(oficinaId).perfil == 'MECANICO'
+            && request.auth.uid in resource.data.mecanicosIds));
+      allow create: if gestor(oficinaId)
+        && camposProjecaoSeguros()
+        && request.resource.data.id == osId;
+      allow update: if (
+          gestor(oficinaId) && camposProjecaoSeguros()
+        ) || (
+          autorizado(oficinaId)
+          && vinculo(oficinaId).perfil == 'MECANICO'
+          && request.auth.uid in resource.data.mecanicosIds
+          && request.resource.data.mecanicosIds == resource.data.mecanicosIds
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'diagnostico','atualizadoEm','atualizadoPor'
+          ])
+          && request.resource.data.atualizadoPor == request.auth.uid
+          && request.resource.data.diagnostico is string
+          && request.resource.data.diagnostico.size() <= 5000
+          && camposProjecaoSeguros()
+        );
+      allow delete: if false;
     }
 
     // Log de auditoria: inserir registros com o próprio UID, nunca reescrever.
     match /oficinas/{oficinaId}/logs/{id} {
-      allow read: if autorizado(oficinaId);
+      allow get: if gestor(oficinaId)
+        || (autorizado(oficinaId)
+            && id.matches(request.auth.uid + '__.*'));
+      allow list: if gestor(oficinaId);
       allow create: if autorizado(oficinaId)
+        && id.matches(request.auth.uid + '__.*')
         && request.resource.data.usuarioId == request.auth.uid
         && request.resource.data.id == id;
       allow update, delete: if false;
     }
 
+    function podeVerFoto(oficinaId, osId) {
+      return autorizado(oficinaId)
+        && (gestor(oficinaId)
+          || vinculo(oficinaId).perfil == 'ATENDENTE'
+          || (vinculo(oficinaId).perfil == 'MECANICO'
+            && exists(/databases/$(database)/documents/oficinas/$(oficinaId)/ordensTecnicas/$(osId))
+            && request.auth.uid in get(/databases/$(database)/documents/oficinas/$(oficinaId)/ordensTecnicas/$(osId)).data.mecanicosIds));
+    }
+
+    function osFotoExiste(oficinaId, osId) {
+      return exists(/databases/$(database)/documents/oficinas/$(oficinaId)/ordens/$(osId))
+        || exists(/databases/$(database)/documents/oficinas/$(oficinaId)/ordensTecnicas/$(osId));
+    }
+    function podeGerenciarFoto(oficinaId, osId) {
+      // Atendimento tem acesso de consulta apenas, nunca upload ou exclusão.
+      return podeVerFoto(oficinaId,osId)
+        && osFotoExiste(oficinaId,osId)
+        && (gestor(oficinaId)
+          || vinculo(oficinaId).perfil == 'MECANICO');
+    }
+
     // Fotos comprimidas em documentos Firestore Spark.
     match /oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId} {
-      allow read: if autorizado(oficinaId);
-      allow create: if operacional(oficinaId)
+      allow read: if podeVerFoto(oficinaId,osId);
+      allow create: if podeGerenciarFoto(oficinaId,osId)
         && request.resource.data.keys().hasOnly([
           'imagem', 'categoria', 'criadoEm', 'autorUid', 'tipo', 'versao'
         ])
@@ -115,7 +196,7 @@ service cloud.firestore {
         && request.resource.data.criadoEm is string;
       allow update: if false;
       allow delete: if gestor(oficinaId)
-        || (operacional(oficinaId)
+        || (podeGerenciarFoto(oficinaId,osId)
           && resource.data.autorUid == request.auth.uid);
     }
   }
