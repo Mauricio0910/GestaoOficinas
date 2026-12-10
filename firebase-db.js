@@ -262,7 +262,13 @@ export const firebaseStore = {
         const remote = [];
         for (const change of changes) {
           const snap = await tx.get(change.ref);
-          remote.push(snap.exists() ? sanitizeForFirestore(snap.data()) : null);
+          const serverData = snap.exists() ? sanitizeForFirestore(snap.data()) : null;
+          // Dados antigos podem não ter campo "id" dentro do documento;
+          // a leitura do aplicativo injeta esse campo a partir do caminho.
+          const comparedData = serverData && change.before?.id
+            && !Object.prototype.hasOwnProperty.call(serverData,'id')
+              ? {id:change.before.id,...serverData} : serverData;
+          remote.push(comparedData);
         }
         // Não sobrescrever dados alterados no servidor depois de nosso último carregamento.
         for(let i=0;i<changes.length;i++){
