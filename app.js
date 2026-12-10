@@ -721,8 +721,10 @@ function updateStorageStatus() {
 }
 
 function logAction(entidade, idEntidade, acao, dadosAntes, dadosDepois) {
+  // UID no ID permite que o funcionário consulte somente o próprio documento
+  // para a transação, sem autorizar listagem de logs de colegas.
   db.logs.unshift({
-    id: uuid(),
+    id: (currentUser?.id || 'sistema') + '__' + uuid(),
     entidade,
     idEntidade,
     acao,
