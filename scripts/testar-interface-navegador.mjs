@@ -138,6 +138,20 @@ try{
     assert(await page.locator('#navTabs button[data-tab=dashboard]').isVisible());
     await page.locator('#navTabs button[data-tab=ordens]').click();
     assert(await page.locator('#tab-ordens').isVisible());
+    if(role==='FINANCEIRO'){
+      assert(await page.locator('#btnNovaOs').isHidden(),'Financeiro não pode criar OS');
+      assert(await page.locator('#navTabs button[data-tab=usuarios]').isHidden(),'Financeiro não administra usuários');
+      assert(await page.locator('#navTabs button[data-tab=config]').isHidden(),'Financeiro não configura a oficina');
+      assert(await page.locator('#navTabs button[data-tab=comissoes]').isVisible(),'Financeiro consulta comissões');
+    }
+    if(role==='GESTOR'){
+      assert(await page.locator('#navTabs button[data-tab=usuarios]').isHidden(),'Gestor não administra usuários');
+      assert(await page.locator('#btnNovaOs').isVisible(),'Gestor pode criar OS');
+      assert(await page.locator('#navTabs button[data-tab=config]').isVisible(),'Gestor configura a oficina');
+    }
+    if(role==='ADMIN'){
+      assert(await page.locator('#navTabs button[data-tab=usuarios]').isVisible(),'Administrador administra usuários');
+    }
   }
   assert.equal(errors.length,0,'Erro JavaScript no navegador '+role+': '+errors.join('; '));
   await context.close();
@@ -147,7 +161,7 @@ let browser;
 try{
   await ready();
   browser=await chromium.launch({headless:true,args:['--no-sandbox']});
-  for(const role of ['ADMIN','MECANICO','ATENDENTE'])await testar(browser,role);
+  for(const role of ['ADMIN','GESTOR','FINANCEIRO','MECANICO','ATENDENTE'])await testar(browser,role);
   console.log('Teste de interface executado com Firebase simulado, sem acesso à produção.');
 }finally{
   if(browser)await browser.close();
