@@ -17,10 +17,19 @@ export function prepararProjecoes(backup,mapeamento){
     throw Error('Informe mapeamento explícito dos IDs antigos para UIDs Firebase.');
   const clientes=new Map(source.clientes.map(c=>[String(c.id),c]));
   const veiculos=new Map(source.veiculos.map(v=>[String(v.id),v]));
-  const erros=[],projecoes=[];
+  const erros=[],projecoes=[],idsFonte=new Set();
   for(const os of source.ordens) {
+    if(!os || typeof os.id!=='string' || !os.id.trim()) {
+      erros.push({ordemId:String(os?.id||''),numero:os?.numero,motivo:'ID da OS ausente ou inválido'});
+      continue;
+    }
+    if(idsFonte.has(os.id)) {
+      erros.push({ordemId:os.id,numero:os.numero,motivo:'ID da OS duplicado no backup'});
+      continue;
+    }
+    idsFonte.add(os.id);
     const membros=new Set((os.servicos||[]).map(s=>String(s?.mecanicoId||'')).filter(Boolean));
-    const pendentes=[...membros].filter(id=>!mapeamento[id]);
+    const pendentes=[...membros].filter(id=>typeof mapeamento[id]!=='string' || !mapeamento[id].trim());
     if(pendentes.length){
       erros.push({ordemId:String(os.id),numero:os.numero,mecanicosSemUid:pendentes});
       continue;
@@ -43,6 +52,7 @@ export function prepararProjecoes(backup,mapeamento){
     totalOs:source.ordens.length,
     preparadas:projecoes.length,
     pendentes:erros.length,
+    prontoParaPreValidacao:erros.length===0 && source.ordens.length===projecoes.length,
     exigidaRevisaoManual:true,
     publicadoNoFirebase:false
   }};
@@ -56,10 +66,12 @@ function main(){
   const map=JSON.parse(readFileSync(mapPath,'utf8'));
   const {projecoes,erros,manifesto}=prepararProjecoes(backup,map);
   mkdirSync(outDir,{recursive:true});
-  writeFileSync(path.join(outDir,'ordensTecnicas.json'),JSON.stringify(projecoes,null,2));
+  // Não gerar um arquivo importável parcialmente quando houver pendências.
+  if (manifesto.prontoParaPreValidacao)
+    writeFileSync(path.join(outDir,'ordensTecnicas.json'),JSON.stringify(projecoes,null,2));
   writeFileSync(path.join(outDir,'pendencias-uid.json'),JSON.stringify(erros,null,2));
   writeFileSync(path.join(outDir,'manifesto.json'),JSON.stringify(manifesto,null,2));
-  process.stdout.write(JSON.stringify(manifesto)+'\\n');
-  if(erros.length){process.stderr.write('Mecanicos sem UID: migração bloqueada até corrigir o mapeamento.\\n');process.exitCode=2;}
+  process.stdout.write(JSON.stringify(manifesto)+'\n');
+  if(erros.length){process.stderr.write('Migração bloqueada: resolva todas as pendências de IDs e UIDs.\n');process.exitCode=2;}
 }
 if(process.argv[1] && path.resolve(process.argv[1])===path.resolve(new URL(import.meta.url).pathname))main();
