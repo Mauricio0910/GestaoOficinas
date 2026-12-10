@@ -15,3 +15,24 @@ export function abasPerfil(perfil) {
 export function podeExcluir(perfil) {
   return ['ADMIN','GESTOR'].includes(perfil);
 }
+
+const ESCRITA = Object.freeze({
+  ADMIN:['ordens','clientes','veiculos','servicos','pecas','config'],
+  GESTOR:['ordens','clientes','veiculos','servicos','pecas','config'],
+  ATENDENTE:['ordens','clientes','veiculos'],
+  MECANICO:[],
+  FINANCEIRO:[]
+});
+export function podeCriar(perfil,colecao) {
+  return (ESCRITA[perfil]||[]).includes(colecao);
+}
+export function podeEditarItensOs(perfil) {
+  return ['ADMIN','GESTOR'].includes(perfil);
+}
+export function podeAlterarStatus(perfil) {
+  return ['ADMIN','GESTOR','ATENDENTE','MECANICO'].includes(perfil);
+}
+export function statusPermitidos(perfil) {
+  if (perfil==='MECANICO') return ['ABERTA','DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS','FINALIZADA'];
+  return null;
+}
