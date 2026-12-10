@@ -1245,6 +1245,11 @@ function renderOsCard(o) {
     <div class="actions">
       <button class="btn small" data-action="view" data-id="${o.id}">Abrir</button>
       <button class="btn small" data-action="status" data-id="${o.id}">Alterar status</button>
+      ${['ADMIN','GESTOR'].includes(currentUser?.perfil) &&
+        (db.ordensTecnicas||[]).some(t=>t.id===o.id
+          && typeof t.diagnosticoOrigem==='string'
+          && String(t.diagnostico||'')!==String(t.diagnosticoOrigem||''))
+        ? `<button class="btn small primary" data-action="sync-tech" data-id="${o.id}">Conciliar diagnóstico</button>` : ''}
       <button class="btn small" data-action="pdf" data-id="${o.id}">PDF</button>
       <button class="btn small" data-action="garantia" data-id="${o.id}">Garantia</button>
       <button class="btn small danger" data-action="delete" data-id="${o.id}">Excluir</button>
@@ -1252,12 +1257,33 @@ function renderOsCard(o) {
   </article>`;
 }
 
-function handleOsAction(ev) {
+async function handleOsAction(ev) {
   const { action, id } = ev.currentTarget.dataset;
   const os = db.ordens.find(o => o.id === id);
   if (!os) return;
   if (action === 'view') openOsDetails(os);
   if (action === 'status' && podeAlterarStatus(currentUser?.perfil)) openStatusForm(os);
+  if (action === 'sync-tech') {
+    if(!['ADMIN','GESTOR'].includes(currentUser?.perfil))
+      return toast('Seu perfil não pode conciliar diagnósticos.');
+    if(!confirm('Conciliar o diagnóstico técnico da OS #'+os.numero+' com a visão gerencial? O sistema verificará conflitos.'))return;
+    const button=ev.currentTarget;
+    button.disabled=true;
+    try {
+      const result=await firebaseStore.reconciliarDiagnosticoTecnico(os.id);
+      if(result.updated) {
+        alert('Diagnóstico conciliado e auditado no Firebase. A tela será atualizada.');
+        window.location.reload();
+      } else {
+        toast('Não existem alterações técnicas pendentes nesta OS.');
+        button.disabled=false;
+      }
+    } catch(error) {
+      console.error('Erro na conciliação técnica:',error);
+      exibirErroPersistencia('Conciliação bloqueada: '+String(error?.message||error));
+      button.disabled=false;
+    }
+  }
   if (action === 'pdf') gerarPdfOs(os);
   if (action === 'garantia' && podeEditarItensOs(currentUser?.perfil)) gerarGarantia(os);
   if (action === 'delete') {
