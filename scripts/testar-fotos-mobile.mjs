@@ -15,7 +15,7 @@ const b=moduleSource.indexOf('async function authorized() {',a);
 if(a<0||b<0)throw Error('Não foi possível isolar os serviços externos do módulo de fotos');
 moduleSource=moduleSource.slice(0,a)+
   'async function getServices(){return window.__photoServices;}\n\n'+moduleSource.slice(b);
-const tinyPng=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lHkAAAAASUVORK5CYII=','base64');
+
 async function ready(){
   for(let i=0;i<70;i++){
     try{const r=await fetch(origin+'/manifest.json');if(r.ok)return;}catch{}
@@ -59,11 +59,22 @@ async function testar(browser,device){
   assert.equal(await root.locator('input[name=camera]').getAttribute('accept'),'image/*');
   assert(await root.locator('input[name=camera]').isVisible());
   assert(await root.locator('input[name=imagem]').isVisible());
+  // PNG válido desenhado pelo próprio Chromium (evita arquivos mínimos incompatíveis).
+  const pngBase64=await page.evaluate(()=>{
+    const c=document.createElement('canvas');c.width=64;c.height=64;
+    const ctx=c.getContext('2d');ctx.fillStyle='rgb(32,100,190)';ctx.fillRect(0,0,64,64);
+    return c.toDataURL('image/png').split(',')[1];
+  });
+  const tinyPng=Buffer.from(pngBase64,'base64');
+
   assert.equal(await root.locator('[data-photo-message]').innerText(),'0/6 fotografias nesta OS (Firestore gratuito).');
   await root.locator('input[name=camera]').setInputFiles({name:'camera.png',mimeType:'image/png',buffer:tinyPng});
   await root.locator('[data-photo-preview]').waitFor({state:'visible'});
   await root.locator('[data-photo-save]').click();
-  await root.getByText('1/6 fotografias nesta OS').waitFor();
+  await root.getByText('1/6 fotografias nesta OS').waitFor({timeout:8000}).catch(async error=>{
+    const aviso=await root.locator('[data-photo-message]').innerText();
+    throw Error('A primeira foto não foi salva: '+aviso+'; '+error.message);
+  });
   const first=await page.evaluate(()=>window.__photos[0]);
   assert.equal(first.autorUid,'uid-mecanico');
   assert.equal(first.tipo,'image/jpeg');
