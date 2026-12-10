@@ -852,7 +852,7 @@ function showMain() {
   $('#mainView').classList.remove('hidden');
   $('#empresaNome').textContent = db.config.nomeFantasia;
   $('#currentUserBadge').textContent = `${currentUser.nome} · ${currentUser.perfil}`;
-  $('#navTabs button[data-tab]').forEach(button => {
+  $$('#navTabs button[data-tab]').forEach(button => {
     button.hidden = !podeVerAba(currentUser.perfil, button.dataset.tab);
   });
   for(const [id,colecao] of [
