@@ -8,7 +8,7 @@ import { mountFotosOS } from './fotos-os.js';
 import { validarIdentificacaoVeicular } from './senatran-adapter.js';
 import { loginFirebase, restoreFirebase, logoutFirebase, recuperarSenhaFirebase } from './auth-firebase.js';
 import { meuVinculo, listMembros, cadastrarMembro, alterarStatusMembro, membrosRoles } from './usuarios-firebase.js';
-import { podeVerAba, abasPerfil, podeExcluir } from './perfis-acesso.js';
+import { podeVerAba, abasPerfil, podeExcluir, podeCriar, podeEditarItensOs, podeAlterarStatus, statusPermitidos } from './perfis-acesso.js';
 
 const STORAGE_KEY = 'oficinapro_os_mvp_v1';
 
@@ -854,6 +854,13 @@ function showMain() {
   $('#navTabs button[data-tab]').forEach(button => {
     button.hidden = !podeVerAba(currentUser.perfil, button.dataset.tab);
   });
+  for(const [id,colecao] of [
+    ['btnNovaOs','ordens'],['btnNovoCliente','clientes'],
+    ['btnNovoVeiculo','veiculos'],['btnNovoServico','servicos'],
+    ['btnNovaPeca','pecas']]) {
+    const button = $('#'+id);
+    if (button) button.hidden = !podeCriar(currentUser.perfil,colecao);
+  }
   const initial = podeVerAba(currentUser.perfil, activeTab)
     ? activeTab : abasPerfil(currentUser.perfil)[0];
   if (!initial) {
@@ -1183,9 +1190,9 @@ function handleOsAction(ev) {
   const os = db.ordens.find(o => o.id === id);
   if (!os) return;
   if (action === 'view') openOsDetails(os);
-  if (action === 'status') openStatusForm(os);
+  if (action === 'status' && podeAlterarStatus(currentUser?.perfil)) openStatusForm(os);
   if (action === 'pdf') gerarPdfOs(os);
-  if (action === 'garantia') gerarGarantia(os);
+  if (action === 'garantia' && podeEditarItensOs(currentUser?.perfil)) gerarGarantia(os);
   if (action === 'delete') {
     toast('Exclusão de OS indisponível nesta fase para preservar fotos e histórico. Use cancelamento com justificativa.');
   }
@@ -1205,6 +1212,7 @@ function closeModal() {
 }
 
 function openOsForm(existing = null) {
+  if(!podeCriar(currentUser?.perfil,'ordens')) return toast('Seu perfil não permite cadastrar ou editar ordens comerciais.');
   const isEdit = !!existing;
   const clientesOpts = db.clientes.map(c => `<option value="${c.id}" ${existing?.clienteId === c.id ? 'selected' : ''}>${escapeHtml(c.nome)}</option>`).join('');
   const veiculosOpts = db.veiculos.map(v => {
@@ -1413,6 +1421,13 @@ function openOsDetails(os) {
 
 function bindItensOs(os) {
   renderItensOsTable(os);
+  if(!podeEditarItensOs(currentUser?.perfil)) {
+    for(const id of ['formAddServico','formAddPeca']) {
+      const form=$('#'+id);
+      if(form)form.hidden=true;
+    }
+    return;
+  }
   $('#formAddServico').addEventListener('submit', async ev => {
     ev.preventDefault();
     const fd = new FormData(ev.target);
@@ -2136,11 +2151,13 @@ function initSignaturePad(os) {
 }
 
 function openStatusForm(os) {
+  if (!podeAlterarStatus(currentUser?.perfil)) return toast('Seu perfil não permite alterar status.');
+  const permitidos = statusPermitidos(currentUser.perfil);
   openModal(`Alterar status da OS #${os.numero}`, `
     <form id="formStatus" class="form-grid">
       <label class="full">Status
         <select name="status">
-          ${Object.entries(statusLabels).map(([key,label]) => `<option value="${key}" ${os.status === key ? 'selected' : ''}>${label}</option>`).join('')}
+          ${Object.entries(statusLabels).filter(([key]) => !permitidos || permitidos.includes(key)).map(([key,label]) => `<option value="${key}" ${os.status === key ? 'selected' : ''}>${label}</option>`).join('')}
         </select>
       </label>
       <label class="full">Motivo/observação
