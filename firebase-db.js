@@ -226,6 +226,51 @@ export const firebaseStore = {
     return loaded;
   },
 
+  async reconciliarDiagnosticoTecnico(osId) {
+    if (!this.enabled || writeBlocked) throw new Error('Reabra o aplicativo antes de conciliar diagnósticos.');
+    const uid=fb.getAuth(firebaseApp).currentUser?.uid;
+    if (!uid) throw new Error('Sua sessão foi encerrada.');
+    const membership=await fb.getDoc(this.docRef('membros',uid));
+    if (!membership.exists() || membership.data().ativo!==true
+      || !['ADMIN','GESTOR'].includes(membership.data().perfil))
+      throw new Error('Somente administrador ou gestor pode conciliar diagnósticos.');
+    if(!osId || typeof osId!=='string')throw new Error('ID da OS inválido.');
+    const comercialRef=this.docRef('ordens',osId);
+    const tecnicaRef=this.docRef('ordensTecnicas',osId);
+    const logId=uid+'__'+'conciliacao-'+Date.now().toString(36)+'-'+
+      Array.from(crypto.getRandomValues(new Uint8Array(10)),b=>b.toString(16).padStart(2,'0')).join('');
+    const logRef=this.docRef('logs',logId);
+    const result=await fb.runTransaction(firestore,async tx=>{
+      const [comercial,tecnica]=await Promise.all([tx.get(comercialRef),tx.get(tecnicaRef)]);
+      if(!comercial.exists()||!tecnica.exists())throw new Error('OS comercial ou técnica não encontrada.');
+      const source=comercial.data();
+      const target=tecnica.data();
+      if(typeof target.diagnosticoOrigem!=='string')
+        throw new Error('Projeção histórica sem diagnóstico original. Migre a OS antes de conciliar.');
+      const original=String(target.diagnosticoOrigem||'');
+      const changed=String(target.diagnostico||'');
+      const current=String(source.diagnostico||'');
+      if(current!==original)
+        throw new Error('CONFLITO_DE_EDICAO: Gestor e mecânico alteraram o diagnóstico. Revisão manual necessária; nenhum dado foi sobrescrito.');
+      if(changed===original)return {updated:false};
+      const at=new Date().toISOString();
+      tx.update(comercialRef,{diagnostico:changed});
+      tx.update(tecnicaRef,{diagnosticoOrigem:changed});
+      tx.set(logRef,{
+        id:logId,entidade:'ordens_servico',idEntidade:osId,
+        acao:'CONCILIAR_DIAGNOSTICO_TECNICO',usuarioId:uid,
+        usuarioNome:String(membership.data().nome||'Gestor'),
+        dadosAntes:{diagnostico:original},
+        dadosDepois:{diagnostico:changed},
+        data:at
+      });
+      return {updated:true};
+    });
+    // A cópia local pode estar desatualizada após o commit. Exigir recarga.
+    if(result.updated)writeBlocked=true;
+    return result;
+  },
+
   async save(database) {
     if (!this.enabled) return false;
     const snapshot = clone(database);
@@ -286,6 +331,13 @@ export const firebaseStore = {
         if(!validarProjecaoTecnica(after))
           throw new Error('Projeção técnica inválida: gravação da OS bloqueada.');
         const before=existing.get(String(os.id))??null;
+        // Uma atualização gerencial não pode descartar diagnóstico ainda não
+        // conciliado do mecânico, mesmo se ambos foram carregados nesta sessão.
+        if(before && typeof before.diagnosticoOrigem === 'string'
+            && String(before.diagnostico||'')!==String(before.diagnosticoOrigem||'')){
+          throw new Error('DIAGNOSTICO_PENDENTE: Há diagnóstico técnico não conciliado na OS '
+            +String(os.numero||os.id)+'. Sincronize na área Ordens antes de salvar alterações comerciais.');
+        }
         if(!equalData(before,after)){
           changes.push({ref:this.docRef('ordensTecnicas',String(os.id)),before,after});
           generatedProjections.push(after);
