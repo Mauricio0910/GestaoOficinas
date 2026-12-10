@@ -149,3 +149,23 @@ Novo ensaio automatizado em `scripts/testar-duas-sessoes.mjs`, com três identid
 - Todo o teste usa projeto `demo-concorrencia-oficinas` e não acessa produção.
 
 **Limitação:** são sessões autenticadas independentes do Firestore SDK no emulador, não navegadores reais. Antes da publicação continuam necessários testes ponta a ponta da interface e teste de carga na oficina com contas reais e dados controlados.
+
+## Atualização de 10/12/2026 — Oitava rodada: interface Chromium
+
+Incluído `scripts/testar-interface-navegador.mjs`, executado no GitHub Actions com Playwright/Chromium e servidor HTTP local. O módulo de aplicativo real (`app.js`) é carregado com conectores Firebase substituídos por respostas sintéticas apenas durante o teste. **Não existe login ou consulta ao Firebase de produção nesse ensaio.**
+
+### Cenários verificados automaticamente
+- Formulário de login e botão Esqueci minha senha com mensagem de orientação.
+- Abertura do aplicativo no perfil ADMIN e navegação para Ordens de Serviço.
+- Perfil MECANICO: somente aba técnica autorizada; dashboard e ação Nova OS escondidos.
+- Mecânico abre OS técnica, vê apenas diagnóstico/veículo sem monetização e salva o diagnóstico em armazenamento simulado.
+- Perfil ATENDENTE: consulta técnica de somente leitura; não existe comando para salvar diagnóstico.
+- Ausência de exceções JavaScript não tratadas nesses fluxos.
+
+### Falha detectada e corrigida
+O teste revelou que `showMain()` utilizava `querySelector` para iterar abas, causando erro de login. Corrigido para `querySelectorAll` via helper `$$`. Também foi necessária a aplicação da classe CSS `.hidden` aos menus proibidos, porque o atributo HTML `hidden` isolado podia ser sobreposto pelo estilo dos botões.
+
+### Limitações
+Estes testes são de interface **com backend simulado**, não homologação de ponta a ponta contra credenciais e regras reais. O teste de concorrência entre contas permanece separado no Firebase Emulator. São necessários testes controlados em duas sessões reais e a migração auditada dos históricos antes de qualquer deploy da 15.9.
+
+A versão de produção 15.8, o Firebase e os dados reais permanecem sem alterações nesta rodada.
