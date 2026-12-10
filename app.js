@@ -852,7 +852,7 @@ function showMain() {
   $('#mainView').classList.remove('hidden');
   $('#empresaNome').textContent = db.config.nomeFantasia;
   $('#currentUserBadge').textContent = `${currentUser.nome} · ${currentUser.perfil}`;
-  $('#navTabs button[data-tab]').forEach(button => {
+  $$('#navTabs button[data-tab]').forEach(button => {
     const bloqueado = !podeVerAba(currentUser.perfil, button.dataset.tab);
     button.hidden = bloqueado;
     button.classList.toggle('hidden', bloqueado);
