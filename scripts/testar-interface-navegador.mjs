@@ -20,11 +20,11 @@ function fixture(role) {
   const preamble=[
     "import {podeVerAba,abasPerfil,podeExcluir,podeCriar,podeEditarItensOs,podeAlterarStatus,statusPermitidos} from './perfis-acesso.js';",
     'const testePerfil='+JSON.stringify(role)+';',
-    "const uid=testePerfil==='MECANICO'?'uid-mec':testePerfil==='ATENDENTE'?'uid-atendente':'uid-admin';",
+    "const uid=testePerfil==='MECANICO'?'uid-mec':testePerfil==='ATENDENTE'?'uid-atendente':testePerfil==='GESTOR'?'uid-gestor':testePerfil==='FINANCEIRO'?'uid-financeiro':'uid-admin';",
     "const osTec={id:'os-teste',numero:12,status:'EM_EXECUCAO',reclamacao:'Ruído ao frear',diagnostico:'Aguardando inspeção',diagnosticoOrigem:'Aguardando inspeção',versaoProjecao:1,mecanicosIds:['uid-mec'],clienteResumo:{nome:'Cliente Sintético'},veiculoResumo:{marca:'Ford',modelo:'Fiesta',placa:'AAA1A11'}};",
     "const banco={config:{nomeFantasia:'Oficina Homologação',licencaStatus:'ATIVA',licencaTenant:'oficina_demo',garantiaPadraoDias:90,comissaoPadrao:0},users:[],clientes:[],veiculos:[],servicos:[],pecas:[],logs:[],ordens:[],ordensTecnicas:[osTec],catalogoVeiculos:[],catalogoPartes:[],catalogoPecas:[],servicosCatalogo:[]};",
     "const firebaseStore={enabled:true,tenantId:'oficina_demo',init:async()=>true,loadOrSeed:async()=>structuredClone(banco),save:async()=>true,reconciliarDiagnosticoTecnico:async()=>({updated:false})};",
-    "const mountFotosOS=()=>{};",
+    "const mountFotosOS=async (osId,root)=>{root.textContent='GALERIA_TESTE_'+osId;};",
     "const validarIdentificacaoVeicular=()=>({erros:[]});",
     "const loginFirebase=async(email,password)=>({uid,email,displayName:'Usuário Teste'});",
     "const restoreFirebase=async()=>null;",
@@ -64,7 +64,63 @@ async function testar(browser,role){
     await page.getByText('Visualizar diagnóstico').click();
     await page.locator('#diagnosticoProjecao').waitFor();
     const text=await page.locator('#modalBody').innerText();
-    assert(!text.includes('R$'),'Modal técnico expôs valores financeiros');
+    assert(!text.includes('R
+    if(role==='MECANICO'){
+      await page.locator('#diagnosticoProjecao').fill('Inspeção sintética validada');
+      await page.locator('#btnSalvarDiagnosticoTech').click();
+      await page.locator('#modal').waitFor({state:'hidden'});
+    }else{
+      assert(await page.locator('#diagnosticoProjecao').getAttribute('readonly')!==null);
+      assert.equal(await page.locator('#btnSalvarDiagnosticoTech').count(),0);
+    }
+  } else{
+    assert(await page.locator('#navTabs button[data-tab=dashboard]').isVisible());
+    await page.locator('#navTabs button[data-tab=ordens]').click();
+    assert(await page.locator('#tab-ordens').isVisible());
+    if(role==='FINANCEIRO'){
+      assert(await page.locator('#btnNovaOs').isHidden(),'Financeiro não pode criar OS');
+      assert(await page.locator('#navTabs button[data-tab=usuarios]').isHidden(),
+        'Financeiro não pode administrar usuários');
+      assert(await page.locator('#navTabs button[data-tab=config]').isHidden(),
+        'Financeiro não pode editar configurações');
+      assert(await page.locator('#navTabs button[data-tab=comissoes]').isVisible(),
+        'Financeiro precisa consultar comissões');
+    }
+    if(role==='GESTOR'){
+      assert(await page.locator('#navTabs button[data-tab=usuarios]').isHidden(),
+        'Gestor não pode cadastrar usuários');
+      assert(await page.locator('#btnNovaOs').isVisible(),
+        'Gestor deve criar ordens');
+      assert(await page.locator('#navTabs button[data-tab=config]').isVisible(),
+        'Gestor deve configurar oficina');
+    }
+    if(role==='ADMIN'){
+      assert(await page.locator('#navTabs button[data-tab=usuarios]').isVisible(),
+        'Administrador deve gerenciar usuários');
+    }
+  }
+  assert.equal(errors.length,0,'Erro JavaScript no navegador '+role+': '+errors.join('; '));
+  await context.close();
+  console.log('Chromium: '+role+' — login, navegação e permissões aprovados.');
+}
+let browser;
+try{
+  await ready();
+  browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+  for(const role of ['ADMIN','GESTOR','FINANCEIRO','MECANICO','ATENDENTE'])await testar(browser,role);
+  console.log('Teste de interface executado com Firebase simulado, sem acesso à produção.');
+}finally{
+  if(browser)await browser.close();
+  server.kill();
+}
+),'Modal técnico expôs valores financeiros');
+    await page.locator('#btnFotosTecnicas').click();
+    await page.getByText('GALERIA_TESTE_os-teste').waitFor();
+    assert(await page.locator('#galeriaFotosTecnicas').isVisible(),
+      'Galeria técnica não abriu');
+    await page.locator('#btnFotosTecnicas').click();
+    assert(await page.locator('#galeriaFotosTecnicas').isHidden(),
+      'Galeria técnica não fechou');
     if(role==='MECANICO'){
       await page.locator('#diagnosticoProjecao').fill('Inspeção sintética validada');
       await page.locator('#btnSalvarDiagnosticoTech').click();
