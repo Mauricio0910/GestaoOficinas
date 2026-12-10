@@ -51,7 +51,7 @@ jobs:
           npx firebase emulators:exec --project demo-gestaooficinas --only firestore --config scripts/firebase.rules-test.json "node scripts/testar-regras.cjs && node scripts/testar-ensaio-importacao.mjs && node scripts/testar-duas-sessoes.mjs"
 
   navegador:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
