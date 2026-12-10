@@ -24,7 +24,7 @@ function fixture(role) {
     "const osTec={id:'os-teste',numero:12,status:'EM_EXECUCAO',reclamacao:'Ruído ao frear',diagnostico:'Aguardando inspeção',diagnosticoOrigem:'Aguardando inspeção',versaoProjecao:1,mecanicosIds:['uid-mec'],clienteResumo:{nome:'Cliente Sintético'},veiculoResumo:{marca:'Ford',modelo:'Fiesta',placa:'AAA1A11'}};",
     "const banco={config:{nomeFantasia:'Oficina Homologação',licencaStatus:'ATIVA',licencaTenant:'oficina_demo',garantiaPadraoDias:90,comissaoPadrao:0},users:[],clientes:[],veiculos:[],servicos:[],pecas:[],logs:[],ordens:[],ordensTecnicas:[osTec],catalogoVeiculos:[],catalogoPartes:[],catalogoPecas:[],servicosCatalogo:[]};",
     "const firebaseStore={enabled:true,tenantId:'oficina_demo',init:async()=>true,loadOrSeed:async()=>structuredClone(banco),save:async()=>true,reconciliarDiagnosticoTecnico:async()=>({updated:false})};",
-    "const mountFotosOS=async (osId,root)=>{root.textContent='GALERIA_TESTE_'+osId;};",
+    "const mountFotosOS=async (osId,root,options={})=>{root.textContent='GALERIA_TESTE_'+osId+(options.readOnly?'_SOMENTE_LEITURA':'_EDICAO');};",
     "const validarIdentificacaoVeicular=()=>({erros:[]});",
     "const loginFirebase=async(email,password)=>({uid,email,displayName:'Usuário Teste'});",
     "const restoreFirebase=async()=>null;",
@@ -66,7 +66,9 @@ async function testar(browser,role){
     const text=await page.locator('#modalBody').innerText();
     assert(!text.includes('R' + String.fromCharCode(36)), 'Modal técnico expôs valores financeiros');
     await page.locator('#btnFotosTecnicas').click();
-    await page.getByText('GALERIA_TESTE_os-teste').waitFor();
+    await page.getByText(role==='ATENDENTE'
+      ? 'GALERIA_TESTE_os-teste_SOMENTE_LEITURA'
+      : 'GALERIA_TESTE_os-teste_EDICAO').waitFor();
     assert(await page.locator('#galeriaFotosTecnicas').isVisible(), 'Galeria técnica não abriu');
     await page.locator('#btnFotosTecnicas').click();
     assert(await page.locator('#galeriaFotosTecnicas').isHidden(), 'Galeria técnica não fechou');
