@@ -138,3 +138,14 @@ Foi criado `scripts/ensaiar-importacao-emulador.mjs`, que **não contém conexã
 No workflow da branch, o Firebase Emulator é iniciado sem credenciais de produção, e os testes `scripts/testar-regras.cjs` e `scripts/testar-ensaio-importacao.mjs` verificam autorização, prévia sem escrita, criação controlada e tentativa de segunda importação.
 
 **Não executar essa rotina contra a oficina real e não usar dados pessoais de clientes nos artefatos do GitHub.** Nenhum ensaio comprova a integridade da base real antes de disponibilizar um backup restaurável e o mapeamento verificado de mecânicos. Para importação em produção será necessário um utilitário diferente, com aprovação específica, backup completo, loteamento transacional e retomada segura.
+
+## Atualização de 10/12/2026 — Sétima rodada: duas sessões autenticadas
+
+Novo ensaio automatizado em `scripts/testar-duas-sessoes.mjs`, com três identidades Firebase independentes (ADMIN, GESTOR, MECANICO) e dados sintéticos de uma mesma ordem. Verifica que:
+- Um gestor com cópia antiga da OS comercial não pode desfazer atualização anterior do administrador; a transação detecta `CONFLITO_DE_EDICAO`.
+- O mecânico altera o diagnóstico na projeção segregada, sem alterar preços, custos, status comercial ou comissões.
+- Gerente não consegue sobrescrever o diagnóstico pendente do mecânico na projeção.
+- A conciliação posterior transfere apenas o diagnóstico e preserva os demais campos.
+- Todo o teste usa projeto `demo-concorrencia-oficinas` e não acessa produção.
+
+**Limitação:** são sessões autenticadas independentes do Firestore SDK no emulador, não navegadores reais. Antes da publicação continuam necessários testes ponta a ponta da interface e teste de carga na oficina com contas reais e dados controlados.
