@@ -100,18 +100,35 @@ service cloud.firestore {
 
     // Documento técnico isolado: não contém serviços, peças, preços ou comissões.
     // Mecânico só consegue listar OS nas quais está atribuído (consulta array-contains).
+    function camposProjecaoSeguros() {
+      return request.resource.data.keys().hasOnly([
+        'id','numero','status','dataAbertura','previsaoEntrega',
+        'tipoVeiculo','kmEntrada','reclamacao','diagnostico','checklist',
+        'inspecaoTecnica','atualizadoEm','atualizadoPor',
+        'versaoProjecao','clienteResumo','veiculoResumo','mecanicosIds'
+      ])
+      && request.resource.data.id is string
+      && request.resource.data.versaoProjecao == 1
+      && request.resource.data.mecanicosIds is list
+      && request.resource.data.clienteResumo is map
+      && request.resource.data.clienteResumo.keys().hasOnly(['nome'])
+      && request.resource.data.veiculoResumo is map
+      && request.resource.data.veiculoResumo.keys().hasOnly(['marca','modelo','placa']);
+    }
     match /oficinas/{oficinaId}/ordensTecnicas/{osId} {
+      // Mecânico deve consultar com where('mecanicosIds','array-contains',uid).
       allow get, list: if autorizado(oficinaId)
         && (gestor(oficinaId)
           || vinculo(oficinaId).perfil == 'ATENDENTE'
           || (vinculo(oficinaId).perfil == 'MECANICO'
             && request.auth.uid in resource.data.mecanicosIds));
       allow create: if gestor(oficinaId)
-        && request.resource.data.id == osId
-        && request.resource.data.versaoProjecao == 1
-        && request.resource.data.mecanicosIds is list;
-      allow update: if gestor(oficinaId)
-        || (autorizado(oficinaId)
+        && camposProjecaoSeguros()
+        && request.resource.data.id == osId;
+      allow update: if (
+          gestor(oficinaId) && camposProjecaoSeguros()
+        ) || (
+          autorizado(oficinaId)
           && vinculo(oficinaId).perfil == 'MECANICO'
           && request.auth.uid in resource.data.mecanicosIds
           && request.resource.data.mecanicosIds == resource.data.mecanicosIds
@@ -120,7 +137,9 @@ service cloud.firestore {
           ])
           && request.resource.data.atualizadoPor == request.auth.uid
           && request.resource.data.diagnostico is string
-          && request.resource.data.diagnostico.size() <= 5000);
+          && request.resource.data.diagnostico.size() <= 5000
+          && camposProjecaoSeguros()
+        );
       allow delete: if false;
     }
 
