@@ -153,6 +153,6 @@ export async function mountFotosOS(osId, root, options = {}) {
     } catch (err) { message(root, 'Não foi possível salvar: ' + err.message); }
     finally { button.disabled = false; }
   });
-  try { await showGallery(osId, root); }
+  try { await showGallery(osId, root, options); }
   catch (err) { message(root, 'Não foi possível carregar fotos: ' + err.message); }
 }
