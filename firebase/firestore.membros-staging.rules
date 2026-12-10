@@ -156,10 +156,19 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    function podeVerFoto(oficinaId, osId) {
+      return autorizado(oficinaId)
+        && (gestor(oficinaId)
+          || vinculo(oficinaId).perfil == 'ATENDENTE'
+          || (vinculo(oficinaId).perfil == 'MECANICO'
+            && exists(/databases/$(database)/documents/oficinas/$(oficinaId)/ordensTecnicas/$(osId))
+            && request.auth.uid in get(/databases/$(database)/documents/oficinas/$(oficinaId)/ordensTecnicas/$(osId)).data.mecanicosIds));
+    }
+
     // Fotos comprimidas em documentos Firestore Spark.
     match /oficinas/{oficinaId}/ordens/{osId}/fotos/{fotoId} {
-      allow read: if autorizado(oficinaId);
-      allow create: if operacional(oficinaId)
+      allow read: if podeVerFoto(oficinaId,osId);
+      allow create: if podeVerFoto(oficinaId,osId)
         && request.resource.data.keys().hasOnly([
           'imagem', 'categoria', 'criadoEm', 'autorUid', 'tipo', 'versao'
         ])
@@ -175,7 +184,7 @@ service cloud.firestore {
         && request.resource.data.criadoEm is string;
       allow update: if false;
       allow delete: if gestor(oficinaId)
-        || (operacional(oficinaId)
+        || (podeVerFoto(oficinaId,osId)
           && resource.data.autorUid == request.auth.uid);
     }
   }
