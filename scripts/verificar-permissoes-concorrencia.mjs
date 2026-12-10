@@ -27,7 +27,7 @@ assert(db.includes('ROLE_COLLECTIONS[own.perfil]'),'Dados carregados por funçã
 assert(rules.includes("allow list: if gestor(oficinaId);"),'Logs sem listagem por funcionários');
 assert(rules.includes("hasOnly(["),'Regras devem limitar alterações por campo');
 assert(app.includes("Exclusão temporariamente indisponível"),'Exclusões falsas devem ser bloqueadas');
-assert(app.includes('button.hidden = !podeCriar(currentUser.perfil,colecao)'), 'Ocultar criação de cadastros conforme perfil');
+assert(app.includes('const bloqueado = !podeCriar(currentUser.perfil,colecao)'), 'Ocultar criação de cadastros conforme perfil');
 assert(app.includes('if(!podeEditarItensOs(currentUser?.perfil))'), 'Restringir adição de serviços e peças');
 assert(app.includes('statusPermitidos(currentUser.perfil,os.status)'), 'Restringir status permitidos');
 assert(db.includes("fb.where('mecanicosIds','array-contains',currentUid)"),'Consulta técnica exige atribuição do UID');
@@ -44,4 +44,5 @@ assert(app.includes("data-action=\"sync-tech\""), 'OS gerencial deve oferecer co
 assert(db.includes("if (name === 'ordensTecnicas' && ['ADMIN','GESTOR'].includes(papel)) continue"), 'Gestor não pode regravar projeção antiga');
 assert(db.includes('DIAGNOSTICO_PENDENTE'), 'Pendência técnica impede alteração comercial');
 assert(rules.includes("'diagnosticoOrigem'"), 'Rules precisam aceitar controle de conciliação');
-console.log('37 verificações estáticas concluídas.');
+assert(app.includes("button.classList.toggle('hidden', bloqueado)"), 'Classe CSS hidden deve ocultar elementos restritos');
+console.log('38 verificações estáticas concluídas.');
