@@ -90,6 +90,33 @@ const fs=require('node:fs');
     await assertFails(getDoc(doc(outroMecanico,root+'/ordensTecnicas/os-tec')));
     await assertFails(getDoc(doc(outroMecanico,root+'/ordens/os1/fotos/foto1')));
     await assertFails(getDoc(doc(financeiro,root+'/ordens/os1/fotos/foto1')));
+    // Atendimento consulta, mas não cadastra nem exclui fotos.
+    const fotoAtendente={...photo,autorUid:'uid-atendente'};
+    await assertSucceeds(setDoc(doc(admin,root+'/ordens/os1/fotos/foto-consulta'),{
+      ...photo,autorUid:'uid-admin'
+    }));
+    await assertSucceeds(getDoc(doc(atendente,root+'/ordens/os1/fotos/foto-consulta')));
+    await assertFails(setDoc(doc(atendente,root+'/ordens/os1/fotos/foto-atendimento'),fotoAtendente));
+    await assertFails(deleteDoc(doc(atendente,root+'/ordens/os1/fotos/foto-consulta')));
+    // Não permitir documentos de fotos sem OS existente.
+    await assertFails(setDoc(doc(admin,root+'/ordens/os-inexistente/fotos/foto-solta'),{
+      ...photo,autorUid:'uid-admin'
+    }));
+    // Desvinculação imediata: mecânico perde acesso à foto de OS alheia.
+    await assertSucceeds(setDoc(doc(admin,root+'/ordensTecnicas/os-trocada'),{
+      id:'os-trocada',numero:210,versaoProjecao:1,
+      mecanicosIds:['uid-tech'],status:'ABERTA',
+      clienteResumo:{nome:'Cliente'},veiculoResumo:{placa:'ABC1D23'}
+    }));
+    await assertSucceeds(setDoc(doc(tech,root+'/ordens/os-trocada/fotos/foto-antiga'),photo));
+    await assertSucceeds(updateDoc(doc(admin,root+'/ordensTecnicas/os-trocada'),{
+      mecanicosIds:['uid-tech2']
+    }));
+    await assertFails(getDoc(doc(tech,root+'/ordens/os-trocada/fotos/foto-antiga')));
+    await assertFails(deleteDoc(doc(tech,root+'/ordens/os-trocada/fotos/foto-antiga')));
+    await assertSucceeds(getDoc(doc(admin,root+'/ordens/os-trocada/fotos/foto-antiga')));
+    console.log('Fotografias: consulta atendimento, revogação e anti-órfãos verificadas.');
+
     await assertSucceeds(getDocs(collection(atendente,root+'/ordensTecnicas')));
     await assertFails(getDocs(collection(tech,root+'/ordensTecnicas')));
     const {query,where}=require('firebase/firestore');
