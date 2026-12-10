@@ -14,8 +14,15 @@ assert(db.includes('const snap = await tx.get(change.ref)'), 'Transação precis
 assert(db.includes('CONFLITO_DE_EDICAO'), 'Não sobrescrever alterações de outra sessão');
 assert(db.includes('writeBlocked = true'), 'Falhas devem suspender novas gravações até reabrir');
 assert(db.includes('if (changes.length > 100)'), 'Operação deve limitar lote transacional');
-assert(rules.includes("function escreveColecao(oficinaId, colecao)"), 'Escritas precisam de permissões por perfil');
-assert(rules.includes("&& colecao == 'ordens'"), 'Mecânico só pode escrever ordens');
+assert(rules.includes("function podeAtualizarColecao(oficinaId, colecao)"), 'Escritas precisam de permissões por perfil');
+assert(rules.includes("&& colecao == 'ordens'"), 'Mecânico só pode atualizar ordens');
 assert(rules.includes("colecao in ['clientes','veiculos','ordens']"), 'Atendente só escreve em módulos permitidos');
 assert(roles.includes("FINANCEIRO: ['dashboard','ordens','comissoes']"), 'Navegação Financeiro');
-console.log('13 verificações estáticas concluídas.');
+assert(app.includes("await confirmarEFechar('Cliente salvo.')"),'Cadastro só confirma após persistência');
+assert(app.includes("await confirmarEFechar('Veículo salvo.')"),'Veículo só confirma após persistência');
+assert(app.includes("await confirmarEFechar('Status alterado no Firestore.')"),'Status só confirma após persistência');
+assert(db.includes('ROLE_COLLECTIONS[own.perfil]'),'Dados carregados por função');
+assert(rules.includes("allow list: if gestor(oficinaId);"),'Logs sem listagem por funcionários');
+assert(rules.includes("hasOnly(["),'Regras devem limitar alterações por campo');
+assert(app.includes("Exclusão temporariamente indisponível"),'Exclusões falsas devem ser bloqueadas');
+console.log('20 verificações estáticas concluídas.');
