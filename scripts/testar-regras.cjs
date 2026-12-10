@@ -26,7 +26,7 @@ const fs=require('node:fs');
     await assertSucceeds(getDoc(doc(admin,root+'/meta/config')));
     await assertSucceeds(getDocs(collection(admin,root+'/membros')));
     await assertSucceeds(getDoc(doc(admin,root+'/users/legacy')));
-    await assertSucceeds(getDoc(doc(tech,root+'/clientes/cliente-1')));
+    await assertFails(getDoc(doc(tech,root+'/clientes/cliente-1')));
     await assertSucceeds(getDoc(doc(tech,root+'/membros/uid-tech')));
     await assertFails(getDoc(doc(tech,root+'/users/legacy')));
     await assertFails(getDocs(collection(tech,root+'/membros')));
@@ -53,8 +53,8 @@ const fs=require('node:fs');
       await setDoc(doc(ctx.firestore(),root+'/membros/uid-atendente'),{nome:'Atendente',email:'at@exemplo.com',perfil:'ATENDENTE',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'});
       await setDoc(doc(ctx.firestore(),root+'/membros/uid-financeiro'),{nome:'Financeiro',email:'fin@exemplo.com',perfil:'FINANCEIRO',ativo:true,criadoEm:'2026-12-09T00:00:00Z',criadoPor:'uid-admin'});
     });
-    await assertSucceeds(setDoc(doc(atendente,root+'/clientes/c2'),{id:'c2',nome:'Cliente Atendente'}));
-    await assertSucceeds(setDoc(doc(atendente,root+'/ordens/os2'),{id:'os2',status:'ABERTA'}));
+    await assertFails(setDoc(doc(atendente,root+'/clientes/c2'),{id:'c2',nome:'Cliente Atendente'}));
+    await assertFails(setDoc(doc(atendente,root+'/ordens/os2'),{id:'os2',status:'ABERTA'}));
     await assertFails(setDoc(doc(atendente,root+'/pecas/p1'),{id:'p1',descricao:'Peça proibida'}));
     await assertFails(setDoc(doc(tech,root+'/ordens/os3'),{id:'os3',status:'EM_EXECUCAO'}));
     await assertFails(setDoc(doc(tech,root+'/clientes/c3'),{id:'c3',nome:'Cliente proibido'}));
@@ -65,13 +65,47 @@ const fs=require('node:fs');
     await assertFails(getDocs(collection(atendente,root+'/logs')));
     await assertFails(getDocs(collection(financeiro,root+'/catalogoVeiculos')));
     await assertSucceeds(getDocs(collection(financeiro,root+'/ordens')));
-    await assertSucceeds(getDocs(collection(atendente,root+'/veiculos')));
+    await assertFails(getDocs(collection(atendente,root+'/veiculos')));
+
+    // A projeção contém apenas informações técnicas; acesso do mecânico exige atribuição.
+    await assertSucceeds(setDoc(doc(admin,root+'/ordensTecnicas/os-tec'),{
+      id:'os-tec',versaoProjecao:1,mecanicosIds:['uid-tech'],numero:123,
+      status:'EM_EXECUCAO',diagnostico:'Inspeção inicial',clienteResumo:{nome:'Cliente'},
+      veiculoResumo:{placa:'ABC1D23'}
+    }));
+    const outroMecanico=env.authenticatedContext('uid-tech2',{email_verified:true}).firestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      await setDoc(doc(ctx.firestore(),root+'/membros/uid-tech2'),{
+        nome:'Outro técnico',email:'outro@exemplo.com',perfil:'MECANICO',ativo:true,
+        criadoEm:'2026-12-10T00:00:00Z',criadoPor:'uid-admin'
+      });
+    });
+    await assertSucceeds(getDoc(doc(tech,root+'/ordensTecnicas/os-tec')));
+    await assertFails(getDoc(doc(outroMecanico,root+'/ordensTecnicas/os-tec')));
+    await assertSucceeds(getDocs(collection(atendente,root+'/ordensTecnicas')));
+    await assertFails(getDocs(collection(tech,root+'/ordensTecnicas')));
+    const {query,where}=require('firebase/firestore');
+    await assertSucceeds(getDocs(query(collection(tech,root+'/ordensTecnicas'),
+      where('mecanicosIds','array-contains','uid-tech'))));
+    await assertFails(getDocs(query(collection(outroMecanico,root+'/ordensTecnicas'),
+      where('mecanicosIds','array-contains','uid-tech'))));
+    await assertSucceeds(updateDoc(doc(tech,root+'/ordensTecnicas/os-tec'),{
+      diagnostico:'Teste de execução',atualizadoEm:'2026-12-10T09:00:00Z',atualizadoPor:'uid-tech'
+    }));
+    await assertFails(updateDoc(doc(tech,root+'/ordensTecnicas/os-tec'),{
+      mecanicosIds:['uid-tech','uid-tech2']
+    }));
+    await assertFails(updateDoc(doc(tech,root+'/ordensTecnicas/os-tec'),{
+      valorUnitario:0
+    }));
+    await assertFails(getDoc(doc(tech,root+'/ordens/os-concorrente')));
 
     // Cenário de concorrência: dois usuários trabalham a partir da mesma revisão.
     const registro=doc(admin,root+'/ordens/os-concorrente');
     await setDoc(registro,{id:'os-concorrente',status:'ABERTA',diagnostico:'Original',pecas:[{preco:150}]});
     const base=(await getDoc(registro)).data();
-    await updateDoc(doc(tech,root+'/ordens/os-concorrente'),{diagnostico:'Mecânico editou'});
+    await assertFails(updateDoc(doc(tech,root+'/ordens/os-concorrente'),{diagnostico:'Mecânico editou'}));
+    await updateDoc(doc(admin,root+'/ordens/os-concorrente'),{diagnostico:'Mecânico editou'});
     await assertFails(updateDoc(doc(tech,root+'/ordens/os-concorrente'),{pecas:[{preco:1}]}));
     let detectouConflito=false;
     try{
