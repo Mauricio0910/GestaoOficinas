@@ -122,8 +122,12 @@ service cloud.firestore {
 
     // Log de auditoria: inserir registros com o próprio UID, nunca reescrever.
     match /oficinas/{oficinaId}/logs/{id} {
-      allow read: if gestor(oficinaId);
+      allow get: if gestor(oficinaId)
+        || (autorizado(oficinaId)
+            && id.matches(request.auth.uid + '__.*'));
+      allow list: if gestor(oficinaId);
       allow create: if autorizado(oficinaId)
+        && id.matches(request.auth.uid + '__.*')
         && request.resource.data.usuarioId == request.auth.uid
         && request.resource.data.id == id;
       allow update, delete: if false;
