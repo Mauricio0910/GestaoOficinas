@@ -45,4 +45,15 @@ assert.equal(commercial.checklist,undefined);
 assert.equal(commercial.assinaturaCliente,source.assinaturaCliente);
 assert.throws(()=>sanitizarOrdemTecnica({}),/ID/);
 assert.equal(validarProjecaoTecnica({id:'x',versaoProjecao:1,mecanicosIds:[],senha:'abc'}),false);
-console.log('Projeções de OS: segregação estrutural validada com dados comerciais e técnicos.');
+assert.equal(validarProjecaoTecnica({...tech,checklist:{
+  entrada:{marcacoes:[{area:'Dianteira',valorUnitario:100}]}
+}}),false,'Não permitir preço dentro de checklist');
+assert.equal(validarProjecaoTecnica({...tech,inspecaoTecnica:{
+  partes:[{area:'Traseira',comissaoPercentual:15}]
+}}),false,'Não permitir comissão dentro de inspeção');
+assert.equal(validarProjecaoTecnica({...tech,clienteResumo:{
+  nome:'Exemplo',cpfCnpj:'00000000000'
+}}),false,'Não permitir CPF na projeção');
+assert.equal(validarProjecaoTecnica({...tech,mecanicosIds:['uid-tech',99]}),false,
+  'UIDs precisam ser strings');
+console.log('Projeções de OS: segregação estrutural e aninhada validada.');
