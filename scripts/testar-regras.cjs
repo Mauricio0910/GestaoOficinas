@@ -133,6 +133,69 @@ const fs=require('node:fs');
     const preservado=(await getDoc(registro)).data();
     if(preservado.diagnostico!=='Mecânico editou' || preservado.status!=='ABERTA')
       throw Error('Transação não preservou a versão do outro operador');
+
+    // Conciliação transacional: técnico altera apenas projeção; gestor transfere
+    // somente diagnóstico à OS comercial quando o diagnóstico original confere.
+    await setDoc(doc(admin,root+'/ordens/os-reconciliacao'),{
+      id:'os-reconciliacao',numero:252,status:'EM_EXECUCAO',diagnostico:'Original',
+      pecas:[{preco:120}],servicos:[{valorUnitario:400,comissaoPercentual:20}]
+    });
+    await setDoc(doc(admin,root+'/ordensTecnicas/os-reconciliacao'),{
+      id:'os-reconciliacao',versaoProjecao:1,mecanicosIds:['uid-tech'],
+      numero:252,status:'EM_EXECUCAO',diagnostico:'Original',
+      diagnosticoOrigem:'Original',clienteResumo:{nome:'Cliente'},
+      veiculoResumo:{marca:'Ford',modelo:'Fiesta',placa:'ABC1D23'}
+    });
+    await updateDoc(doc(tech,root+'/ordensTecnicas/os-reconciliacao'),{
+      diagnostico:'Terminal da direção com folga',
+      atualizadoEm:'2026-12-10T10:00:00Z',atualizadoPor:'uid-tech'
+    });
+    const conciliar=async (id,logId)=>{
+      const comercial=doc(admin,root+'/ordens/'+id);
+      const tecnica=doc(admin,root+'/ordensTecnicas/'+id);
+      await runTransaction(admin,async tx=>{
+        const [c,t]=await Promise.all([tx.get(comercial),tx.get(tecnica)]);
+        if(c.data().diagnostico!==t.data().diagnosticoOrigem)
+          throw new Error('CONFLITO_DE_EDICAO');
+        tx.update(comercial,{diagnostico:t.data().diagnostico});
+        tx.update(tecnica,{diagnosticoOrigem:t.data().diagnostico});
+        tx.set(doc(admin,root+'/logs/'+logId),{
+          id:logId,entidade:'ordens_servico',idEntidade:id,
+          acao:'CONCILIAR_DIAGNOSTICO_TECNICO',usuarioId:'uid-admin',
+          usuarioNome:'Administrador',dadosAntes:{diagnostico:c.data().diagnostico},
+          dadosDepois:{diagnostico:t.data().diagnostico},data:'2026-12-10T10:01:00Z'
+        });
+      });
+    };
+    await conciliar('os-reconciliacao','uid-admin__conciliacao-test1');
+    const conciliada=(await getDoc(doc(admin,root+'/ordens/os-reconciliacao'))).data();
+    const projetada=(await getDoc(doc(admin,root+'/ordensTecnicas/os-reconciliacao'))).data();
+    if(conciliada.diagnostico!=='Terminal da direção com folga'
+      || conciliada.pecas[0].preco!==120
+      || conciliada.servicos[0].comissaoPercentual!==20
+      || projetada.diagnosticoOrigem!=='Terminal da direção com folga')
+      throw Error('Conciliação alterou valores comerciais ou não preservou origem');
+    await assertSucceeds(getDoc(doc(admin,root+'/logs/uid-admin__conciliacao-test1')));
+
+    // Gerente alterou diagnóstico em paralelo: técnico não deve sobrepor.
+    await updateDoc(doc(tech,root+'/ordensTecnicas/os-reconciliacao'),{
+      diagnostico:'Técnico: disco de freio',
+      atualizadoEm:'2026-12-10T10:02:00Z',atualizadoPor:'uid-tech'
+    });
+    await updateDoc(doc(admin,root+'/ordens/os-reconciliacao'),{
+      diagnostico:'Gestor: disco de freio revisado'
+    });
+    let conflitoConcilia=false;
+    try{await conciliar('os-reconciliacao','uid-admin__conciliacao-test2');}
+    catch(error){conflitoConcilia=String(error.message).includes('CONFLITO_DE_EDICAO');}
+    if(!conflitoConcilia)throw Error('Conciliação deveria bloquear diagnósticos conflitantes');
+    await assertFails(getDoc(doc(tech,root+'/ordens/os-reconciliacao')));
+    if((await getDoc(doc(admin,root+'/ordens/os-reconciliacao'))).data().diagnostico
+       !=='Gestor: disco de freio revisado')
+       throw Error('Diagnóstico gerencial sobrescrito indevidamente');
+    if((await getDoc(doc(admin,root+'/logs/uid-admin__conciliacao-test2'))).exists())
+       throw Error('Auditoria foi gravada apesar de transação abortada');
+    console.log('Conciliação e conflito de diagnóstico testados sem vazamento de valores.');
     console.log('Conflito de atualização detectado sem sobrescrita no emulador.');
     console.log('Regras Firestore: permissões operacionais também aprovadas');
     console.log('Regras Firestore: 22 testes de autorização aprovados');
