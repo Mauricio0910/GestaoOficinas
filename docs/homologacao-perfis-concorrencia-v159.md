@@ -121,3 +121,20 @@ O segundo comando só deve ser usado se o primeiro produziu `ordensTecnicas.json
 Não usar `existentes.json=[]` por conveniência: é obrigatório exportar e conferir a coleção de destino efetiva antes do pré-voo. Se a coleção estiver vazia, o arquivo `[]` deverá representar a consulta real ao tenant correto. Havendo registros preexistentes, a importação é bloqueada por padrão para evitar sobrescrita.
 
 Após o pré-voo: revisar amostras de OS e fotos, backup restaurável, executar testes em Firebase Emulator e ensaio com duas contas; só então preparar autorização de migração na oficina real. Nenhum dado de produção foi migrado nesta rodada.
+
+## Atualização de 10/12/2026 — Sexta rodada: ensaio transacional no emulador
+
+Foi criado `scripts/ensaiar-importacao-emulador.mjs`, que **não contém conexão ao Firebase de produção**. Exige projeto com prefixo `demo-`, host local `localhost` ou `127.0.0.1`, e usa unicamente o tenant `oficina_teste_migracao`.
+
+### Salvaguardas
+1. O modo padrão realiza pré-voo sem escrever documentos.
+2. Uma escrita sintética no emulador requer argumento `--gravar-no-emulador` e SHA-256 do conjunto efetivamente conferido no relatório de pré-validação (`--sha256=<hash>`).
+3. Limite inicial de **40 documentos** por transação; quantidades maiores exigem projeto de importação particionada com retomada auditada, ainda não implementado.
+4. O algoritmo verifica ausência de cada destino, lê novamente todos os destinos **dentro da mesma transação** e só cria documentos se todos continuarem ausentes. Havendo colisão, nenhuma OS da transação é gravada.
+5. Depois da operação sintética, compara checksums dos documentos no destino com os originais.
+6. Importações repetidas do mesmo conjunto são recusadas: não é permitido substituir OS técnicas existentes.
+
+### Execução de homologação com dados sintéticos
+No workflow da branch, o Firebase Emulator é iniciado sem credenciais de produção, e os testes `scripts/testar-regras.cjs` e `scripts/testar-ensaio-importacao.mjs` verificam autorização, prévia sem escrita, criação controlada e tentativa de segunda importação.
+
+**Não executar essa rotina contra a oficina real e não usar dados pessoais de clientes nos artefatos do GitHub.** Nenhum ensaio comprova a integridade da base real antes de disponibilizar um backup restaurável e o mapeamento verificado de mecânicos. Para importação em produção será necessário um utilitário diferente, com aprovação específica, backup completo, loteamento transacional e retomada segura.
