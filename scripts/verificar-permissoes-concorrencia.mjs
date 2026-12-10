@@ -36,4 +36,12 @@ assert(rules.includes('function camposProjecaoSeguros()'),'Rules protegem campos
 assert(rules.includes('function podeVerFoto(oficinaId, osId)'),'Fotos exigem vínculo à OS');
 assert(app.includes('function renderOrdensTecnicas()'),'App tem visualização operacional específica');
 assert(app.includes('function abrirOrdemTecnica(id)'),'App edita diagnóstico na projeção');
-console.log('30 verificações estáticas concluídas.');
+const projecoes=read('ordens-projecoes.js');
+assert(projecoes.includes('clean.diagnosticoOrigem=String(ordem.diagnostico'), 'Projeção precisa de diagnóstico original');
+assert(db.includes('async reconciliarDiagnosticoTecnico(osId)'), 'Serviço precisa conciliar a projeção');
+assert(db.includes("throw new Error('CONFLITO_DE_EDICAO: Gestor e mecânico"), 'Conciliação precisa detectar conflito');
+assert(app.includes("data-action=\"sync-tech\""), 'OS gerencial deve oferecer conciliação');
+assert(db.includes("if (name === 'ordensTecnicas' && ['ADMIN','GESTOR'].includes(papel)) continue"), 'Gestor não pode regravar projeção antiga');
+assert(db.includes('DIAGNOSTICO_PENDENTE'), 'Pendência técnica impede alteração comercial');
+assert(rules.includes("'diagnosticoOrigem'"), 'Rules precisam aceitar controle de conciliação');
+console.log('37 verificações estáticas concluídas.');
