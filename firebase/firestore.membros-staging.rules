@@ -32,14 +32,27 @@ service cloud.firestore {
 
     // Permissões de escrita por coleção. Leitura granular exige migrar
     // o carregamento integral do aplicativo antes de restringir acesso.
-    function escreveColecao(oficinaId, colecao) {
+    function podeCriarColecao(oficinaId, colecao) {
       return autorizado(oficinaId) && (
         gestor(oficinaId)
         || (vinculo(oficinaId).perfil == 'ATENDENTE'
           && colecao in ['clientes','veiculos','ordens'])
-        || (vinculo(oficinaId).perfil == 'MECANICO'
-          && colecao == 'ordens')
       );
+    }
+    function podeAtualizarColecao(oficinaId, colecao) {
+      return podeCriarColecao(oficinaId, colecao)
+        || (autorizado(oficinaId)
+          && vinculo(oficinaId).perfil == 'MECANICO'
+          && colecao == 'ordens'
+          // Previne alteração de preços, comissões e dados comerciais por mecânicos.
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'diagnostico', 'checklist', 'inspecaoTecnica', 'kmEntrada',
+            'status', 'statusMotivo', 'dataFechamento', 'atualizadoEm',
+            'atualizadoPor', 'assinaturaCliente'
+          ])
+          && request.resource.data.status in [
+            'ABERTA','DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS','FINALIZADA'
+          ]);
     }
 
     // Contas e perfis dentro da oficina. Não contêm senhas.
@@ -85,18 +98,20 @@ service cloud.firestore {
           'catalogoPecas', 'servicosCatalogo'
         ];
 
-      allow create, update: if escreveColecao(oficinaId, colecao)
+      allow create: if podeCriarColecao(oficinaId, colecao)
         && colecao in [
           'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
           'catalogoVeiculos', 'catalogoPartes',
           'catalogoPecas', 'servicosCatalogo'
         ];
-      allow delete: if gestor(oficinaId)
+      allow update: if podeAtualizarColecao(oficinaId, colecao)
         && colecao in [
           'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
           'catalogoVeiculos', 'catalogoPartes',
           'catalogoPecas', 'servicosCatalogo'
         ];
+      // Remoção de registros e fotos de OS precisa de operação auditada.
+      allow delete: if false;
     }
 
     // Log de auditoria: inserir registros com o próprio UID, nunca reescrever.
