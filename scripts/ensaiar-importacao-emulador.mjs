@@ -64,11 +64,13 @@ export async function ensaiarPlano({db,tenant,projecoes,backup,membros,hashConfi
     sha256:plano.hashSHA256};
 }
 
-export async function executarEnsaio({projecoes,backup,membros,gravar=false}){
+export async function executarEnsaio({projecoes,backup,membros,gravar=false,hashAutorizado=null}){
   const projectId=process.env.FIREBASE_PROJECT_ID||'demo-migracao-oficinas';
   const host=process.env.FIRESTORE_EMULATOR_HOST?.split(':')[0]||'127.0.0.1';
   const port=process.env.FIRESTORE_EMULATOR_HOST?.split(':')[1]||'8080';
   assertEmulator(projectId,host,port);
+  if(gravar && (!hashAutorizado || hashAutorizado!==checksum(projecoes)))
+    throw Error('CONFIRMACAO_INSUFICIENTE: para gravar no emulador informe o hash SHA-256 conferido no pré-voo.');
   const env=await initializeTestEnvironment({projectId,firestore:{host,port:Number(port),
     rules:readFileSync(new URL('../firebase/firestore.membros-staging.rules',import.meta.url),'utf8')}});
   try {
@@ -85,15 +87,19 @@ export async function executarEnsaio({projecoes,backup,membros,gravar=false}){
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
-  const [projFile,backupFile,membersFile,mode]=process.argv.slice(2);
+  const [projFile,backupFile,membersFile,mode,hashFlag]=process.argv.slice(2);
   if(!projFile||!backupFile||!membersFile)
-    throw Error('Uso: node scripts/ensaiar-importacao-emulador.mjs projecoes.json backup.json membros.json [--gravar-no-emulador]');
+    throw Error('Uso: node scripts/ensaiar-importacao-emulador.mjs projecoes.json backup.json membros.json [--gravar-no-emulador --sha256=<hash_do_prevoo>]');
   if(mode&&mode!=='--gravar-no-emulador')throw Error('Modo inválido.');
+  if(mode==='--gravar-no-emulador' && !/^--sha256=[a-f0-9]{64}$/.test(hashFlag||''))
+    throw Error('Informe --sha256=<hash_do_prevoo> para ensaio com escrita.');
+  if(!mode&&hashFlag)throw Error('Hash de autorização só pode acompanhar modo explícito.');
   const result=await executarEnsaio({
     projecoes:JSON.parse(readFileSync(projFile,'utf8')),
     backup:JSON.parse(readFileSync(backupFile,'utf8')),
     membros:JSON.parse(readFileSync(membersFile,'utf8')),
-    gravar:mode==='--gravar-no-emulador'
+    gravar:mode==='--gravar-no-emulador',
+    hashAutorizado:mode==='--gravar-no-emulador'?hashFlag.slice('--sha256='.length):null
   });
   process.stdout.write(JSON.stringify(result,null,2)+'\n');
 }
