@@ -105,7 +105,7 @@ service cloud.firestore {
         'id','numero','status','dataAbertura','previsaoEntrega',
         'tipoVeiculo','kmEntrada','reclamacao','diagnostico','checklist',
         'inspecaoTecnica','atualizadoEm','atualizadoPor',
-        'versaoProjecao','clienteResumo','veiculoResumo','mecanicosIds'
+        'versaoProjecao','clienteResumo','veiculoResumo','mecanicosIds','diagnosticoOrigem'
       ])
       && request.resource.data.id is string
       && request.resource.data.versaoProjecao == 1
