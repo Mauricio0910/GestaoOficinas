@@ -5,6 +5,8 @@ const app=read('app.js');
 const db=read('firebase-db.js');
 const roles=read('perfis-acesso.js');
 const rules=read('firebase/firestore.membros-staging.rules');
+assert(app.includes("$('#navTabs button[data-tab]').forEach"), 'Todos os botões devem ser percorridos com querySelectorAll');
+assert(!app.includes("$('#navTabs button[data-tab]').forEach"), 'Não usar forEach em elemento único');
 assert(app.includes('podeVerAba(currentUser.perfil'), 'Navegação deve considerar o perfil');
 assert(app.includes('podeExcluir(currentUser?.perfil'), 'Exclusão deve considerar o perfil');
 assert(app.includes('exibirErroPersistencia(notice)'), 'Exibir aviso persistente de erro de gravação');
@@ -25,4 +27,7 @@ assert(db.includes('ROLE_COLLECTIONS[own.perfil]'),'Dados carregados por funçã
 assert(rules.includes("allow list: if gestor(oficinaId);"),'Logs sem listagem por funcionários');
 assert(rules.includes("hasOnly(["),'Regras devem limitar alterações por campo');
 assert(app.includes("Exclusão temporariamente indisponível"),'Exclusões falsas devem ser bloqueadas');
-console.log('20 verificações estáticas concluídas.');
+assert(app.includes('button.hidden = !podeCriar(currentUser.perfil,colecao)'), 'Ocultar criação de cadastros conforme perfil');
+assert(app.includes('if(!podeEditarItensOs(currentUser?.perfil))'), 'Restringir adição de serviços e peças');
+assert(app.includes('statusPermitidos(currentUser.perfil)'), 'Restringir status permitidos');
+console.log('24 verificações estáticas concluídas.');
