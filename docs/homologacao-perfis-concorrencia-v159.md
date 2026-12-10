@@ -33,3 +33,21 @@ A implementação não executa exclusões remotas por ausência do snapshot (com
 - Exclusões com operação atômica, confirmação e auditoria.
 - Teste integrado de sessões simultâneas e testes de segurança multiempresa.
 - Validação das regras publicadas no Firebase Console (o GitHub não publica regras automaticamente).
+
+## Atualização de 10/12/2026 — Segunda rodada
+
+- Corrigido o erro de `querySelector(...).forEach` na abertura das abas. Agora utiliza `querySelectorAll`.
+- Definida a carga inicial de coleções por perfil, após verificar o próprio vínculo no Firestore.
+- Restringida a listagem de logs a gestores; cada colaborador só pode consultar por ID seus próprios registros de auditoria.
+- Definidas restrições de campo para atualizações de OS por mecânicos, vedando preços, valores de peças e comissões. OS faturada ou cancelada não pode ser alterada pelo mecânico.
+- Cadastro e atualização de OS, status, clientes, veículos, peças, serviços, itens da OS, assinatura e emissão de garantia passaram a exigir confirmação do Firestore antes da mensagem de sucesso nas rotinas alteradas.
+- Bloqueadas exclusões de OS e cadastros que antes apenas removiam da interface sem exclusão remota (não confundir com exclusão permanente).
+- Proteção de conflito considera documentos legados cujo ID existe apenas no caminho Firestore.
+
+### Limitações de liberação
+
+**Não publicar regras e não mesclar PR #3 sem homologação complementar.** Apesar do isolamento por coleção, documentos `ordens` contêm no mesmo registro campos comerciais (valores de peças, serviços, totais e comissões) e técnicos (diagnóstico, execução, checklist), de modo que a leitura autorizada de uma OS pelo mecânico ainda pode revelar dados comerciais. A solução definitiva requer separar dados comerciais em documentos próprios com regras restritas e criar projeções operacionais limitadas para a equipe técnica.
+
+O mecanismo de alteração concorrente deve passar por teste integrado de dois navegadores em uma mesma OS com dados reais de homologação; o teste no emulador confirma a regra e transação de exemplo, mas não substitui teste completo da aplicação.
+
+Verificar ainda as rotinas de auditoria apenas de leitura, licenciamento e exportação, e operações de limpeza/desativação que precisam de política explícita.
