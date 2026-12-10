@@ -58,6 +58,7 @@ export function sanitizarOrdemTecnica(ordem, dados={}) {
   const clean=filtro(ordem,CAMPOS_TECNICOS);
   clean.id=String(ordem.id);
   clean.versaoProjecao=1;
+  clean.diagnosticoOrigem=String(ordem.diagnostico||'');
   clean.clienteResumo={
     nome:String(dados.clienteNome||''),
   };
@@ -98,7 +99,7 @@ export function extrairOrdemComercial(ordem) {
 export function validarProjecaoTecnica(projecao) {
   const out = Object.keys(projecao||{});
   const permitidos=new Set([...CAMPOS_TECNICOS,'versaoProjecao',
-    'clienteResumo','veiculoResumo','mecanicosIds']);
+    'clienteResumo','veiculoResumo','mecanicosIds','diagnosticoOrigem']);
   return out.every(x=>permitidos.has(x))
     && Boolean(projecao?.id)
     && projecao.versaoProjecao===1
