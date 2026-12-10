@@ -2,8 +2,8 @@
 export const PERFIS = Object.freeze({
   ADMIN: ['dashboard','ordens','clientes','veiculos','servicos','pecas','comissoes','logs','usuarios','config'],
   GESTOR: ['dashboard','ordens','clientes','veiculos','servicos','pecas','comissoes','logs','config'],
-  ATENDENTE: ['ordens','clientes','veiculos','servicos','pecas'],
-  MECANICO: ['ordens','veiculos','servicos'],
+  ATENDENTE: ['ordens'],
+  MECANICO: ['ordens'],
   FINANCEIRO: ['dashboard','ordens','comissoes']
 });
 export function podeVerAba(perfil,aba) {
@@ -19,7 +19,7 @@ export function podeExcluir(perfil) {
 const ESCRITA = Object.freeze({
   ADMIN:['ordens','clientes','veiculos','servicos','pecas','config'],
   GESTOR:['ordens','clientes','veiculos','servicos','pecas','config'],
-  ATENDENTE:['ordens','clientes','veiculos'],
+  ATENDENTE:[],
   MECANICO:[],
   FINANCEIRO:[]
 });
