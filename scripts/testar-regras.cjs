@@ -56,26 +56,27 @@ const fs=require('node:fs');
     await assertSucceeds(setDoc(doc(atendente,root+'/clientes/c2'),{id:'c2',nome:'Cliente Atendente'}));
     await assertSucceeds(setDoc(doc(atendente,root+'/ordens/os2'),{id:'os2',status:'ABERTA'}));
     await assertFails(setDoc(doc(atendente,root+'/pecas/p1'),{id:'p1',descricao:'Peça proibida'}));
-    await assertSucceeds(setDoc(doc(tech,root+'/ordens/os3'),{id:'os3',status:'EM_EXECUCAO'}));
+    await assertFails(setDoc(doc(tech,root+'/ordens/os3'),{id:'os3',status:'EM_EXECUCAO'}));
     await assertFails(setDoc(doc(tech,root+'/clientes/c3'),{id:'c3',nome:'Cliente proibido'}));
     await assertFails(setDoc(doc(financeiro,root+'/ordens/os4'),{id:'os4',status:'ABERTA'}));
     // Cenário de concorrência: dois usuários trabalham a partir da mesma revisão.
     const registro=doc(admin,root+'/ordens/os-concorrente');
-    await setDoc(registro,{id:'os-concorrente',status:'ABERTA',observacoes:'Original'});
+    await setDoc(registro,{id:'os-concorrente',status:'ABERTA',diagnostico:'Original',pecas:[{preco:150}]});
     const base=(await getDoc(registro)).data();
-    await updateDoc(doc(tech,root+'/ordens/os-concorrente'),{observacoes:'Mecânico editou'});
+    await updateDoc(doc(tech,root+'/ordens/os-concorrente'),{diagnostico:'Mecânico editou'});
+    await assertFails(updateDoc(doc(tech,root+'/ordens/os-concorrente'),{pecas:[{preco:1}]}));
     let detectouConflito=false;
     try{
       await runTransaction(admin,async tx=>{
         const snapshot=await tx.get(registro);
-        if(snapshot.data().observacoes!==base.observacoes)
+        if(snapshot.data().diagnostico!==base.diagnostico)
           throw new Error('CONFLITO_DE_EDICAO');
         tx.set(registro,{...base,status:'FINALIZADA'});
       });
     }catch(error){detectouConflito=String(error.message).includes('CONFLITO_DE_EDICAO');}
     if(!detectouConflito)throw Error('Transação deveria detectar conflito de edição');
     const preservado=(await getDoc(registro)).data();
-    if(preservado.observacoes!=='Mecânico editou' || preservado.status!=='ABERTA')
+    if(preservado.diagnostico!=='Mecânico editou' || preservado.status!=='ABERTA')
       throw Error('Transação não preservou a versão do outro operador');
     console.log('Conflito de atualização detectado sem sobrescrita no emulador.');
     console.log('Regras Firestore: permissões operacionais também aprovadas');
