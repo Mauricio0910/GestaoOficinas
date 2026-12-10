@@ -59,6 +59,14 @@ const fs=require('node:fs');
     await assertFails(setDoc(doc(tech,root+'/ordens/os3'),{id:'os3',status:'EM_EXECUCAO'}));
     await assertFails(setDoc(doc(tech,root+'/clientes/c3'),{id:'c3',nome:'Cliente proibido'}));
     await assertFails(setDoc(doc(financeiro,root+'/ordens/os4'),{id:'os4',status:'ABERTA'}));
+    // O Firestore deve restringir leituras, não apenas esconder botões no HTML.
+    await assertFails(getDocs(collection(tech,root+'/pecas')));
+    await assertFails(getDocs(collection(tech,root+'/logs')));
+    await assertFails(getDocs(collection(atendente,root+'/logs')));
+    await assertFails(getDocs(collection(financeiro,root+'/catalogoVeiculos')));
+    await assertSucceeds(getDocs(collection(financeiro,root+'/ordens')));
+    await assertSucceeds(getDocs(collection(atendente,root+'/veiculos')));
+
     // Cenário de concorrência: dois usuários trabalham a partir da mesma revisão.
     const registro=doc(admin,root+'/ordens/os-concorrente');
     await setDoc(registro,{id:'os-concorrente',status:'ABERTA',diagnostico:'Original',pecas:[{preco:150}]});
