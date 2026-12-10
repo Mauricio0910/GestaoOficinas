@@ -190,3 +190,11 @@ Ponto de atenção: o atendente ainda usa consulta técnica somente leitura até
 - Testes de regras foram ampliados para fotos órfãs, revogação, acesso do atendente e ausência de autorização do financeiro; o Chromium usa um stub específico que distingue consulta de edição na galeria.
 
 **Não confundir simulação de galeria com ensaio de câmera física.** Captura em celular/tablet e regras em projeto real ainda requerem homologação supervisionada, sem alterar produção.
+
+## Atualização de 10/12/2026 — Décima primeira rodada: teste do módulo real de fotos
+
+Criado `scripts/testar-fotos-mobile.mjs` e incluído no job Chromium da branch. O teste carrega o código de produção do módulo `fotos-os.js` (com apenas a inicialização Firebase substituída por armazenamento em memória), em telas emuladas de smartphone 390 × 844 e tablet 820 × 1180.
+
+Cenários: campo de câmera com `capture="environment"`, seleção de imagem, prévia, compressão JPEG, registro do UID autor, seis fotografias por OS, bloqueio da sétima, exibição da galeria, exclusão e modo somente leitura sem comandos de exclusão. O teste não captura imagens de câmera física e não usa Firebase real.
+
+A bateria tradicional Firestore Emulator continua distinta, para que o teste visual não substitua as regras efetivas do banco. A versão pública 15.8 permanece preservada e a versão 15.9 não pode ser liberada antes dos testes finais com aparelhos reais, UIDs reais de homologação e importação controlada do histórico.
