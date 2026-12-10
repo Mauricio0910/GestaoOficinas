@@ -27,6 +27,10 @@ function assertEmulator(projectId,host,port){
  * Cada tentativa exige hash da lista, ausência de documentos existentes e escopo idêntico.
  */
 export async function ensaiarPlano({db,tenant,projecoes,backup,membros,hashConfirmado,gravar=false}){
+  // Segunda barreira contra produção, inclusive para chamadas programáticas
+  // diretas que não passam pela função executarEnsaio().
+  if(!/^demo-[a-z0-9-]+$/.test(String(db?._databaseId?.projectId||'')))
+    throw Error('PROJETO_BLOQUEADO: somente Firebase Emulator projeto demo-*.');
   if(tenant!=='oficina_teste_migracao')
     throw Error('TENANT_BLOQUEADO: usar somente oficina_teste_migracao no ensaio.');
   if(!Array.isArray(projecoes)||projecoes.length>40)
