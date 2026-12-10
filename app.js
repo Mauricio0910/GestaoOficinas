@@ -1180,15 +1180,7 @@ function handleOsAction(ev) {
   if (action === 'pdf') gerarPdfOs(os);
   if (action === 'garantia') gerarGarantia(os);
   if (action === 'delete') {
-    if (!podeExcluir(currentUser?.perfil)) return toast('Seu perfil não permite excluir ordens.');
-    if (confirm(`Excluir OS #${os.numero}?`)) {
-      const before = { ...os };
-      db.ordens = db.ordens.filter(o => o.id !== id);
-      saveDb();
-      logAction('ordens_servico', id, 'EXCLUIR', before, null);
-      renderOrdens();
-      toast('OS excluída.');
-    }
+    toast('Exclusão de OS indisponível nesta fase para preservar fotos e histórico. Use cancelamento com justificativa.');
   }
 }
 
@@ -2790,15 +2782,9 @@ function renderConfig() {
 
 function deleteEntity(collection, id, callback, logEntity = collection) {
   if (!podeExcluir(currentUser?.perfil)) return toast('Seu perfil não permite excluir cadastros.');
-  if (!confirm('Confirma exclusão?')) return;
-  const list = db[collection];
-  const item = list.find(x => x.id === id);
-  if (!item) return;
-  db[collection] = list.filter(x => x.id !== id);
-  saveDb();
-  logAction(logEntity, id, 'EXCLUIR', item, null);
-  callback();
-  toast('Registro excluído.');
+  // A persistência transacional desta fase não apaga documentos ausentes:
+  // não simular uma exclusão que deixaria registros no servidor.
+  toast('Exclusão temporariamente indisponível até habilitar remoção auditada no Firestore.');
 }
 
 function maskDoc(v) {
