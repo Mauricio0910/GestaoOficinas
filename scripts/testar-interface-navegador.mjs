@@ -64,7 +64,12 @@ async function testar(browser,role){
     await page.getByText('Visualizar diagnóstico').click();
     await page.locator('#diagnosticoProjecao').waitFor();
     const text=await page.locator('#modalBody').innerText();
-    assert(!text.includes('R
+    assert(!text.includes('R' + String.fromCharCode(36)), 'Modal técnico expôs valores financeiros');
+    await page.locator('#btnFotosTecnicas').click();
+    await page.getByText('GALERIA_TESTE_os-teste').waitFor();
+    assert(await page.locator('#galeriaFotosTecnicas').isVisible(), 'Galeria técnica não abriu');
+    await page.locator('#btnFotosTecnicas').click();
+    assert(await page.locator('#galeriaFotosTecnicas').isHidden(), 'Galeria técnica não fechou');
     if(role==='MECANICO'){
       await page.locator('#diagnosticoProjecao').fill('Inspeção sintética validada');
       await page.locator('#btnSalvarDiagnosticoTech').click();
