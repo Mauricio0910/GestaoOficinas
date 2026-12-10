@@ -81,3 +81,21 @@ O script `scripts/preparar-os-tecnicas.mjs` transforma um backup estruturado em 
 6. Não mesclar PR #3 nem publicar `firebase/firestore.membros-staging.rules` até que essas verificações sejam concluídas.
 
 O sistema público segue **15.8**; esta etapa é desenvolvimento e testes em branch privada de homologação, não uma migração concluída.
+
+## Atualização de 10/12/2026 — Quarta rodada: conciliação diagnóstica
+
+- Projeções técnicas novas armazenam `diagnosticoOrigem` como base para comparação contra a OS comercial.
+- Mecânico edita `diagnostico` na projeção; não recebe nem grava a OS comercial.
+- Gestor/administrador visualiza o comando **Conciliar diagnóstico** na OS quando `diagnostico` difere de `diagnosticoOrigem`.
+- A conciliação utiliza transação Firestore que lê **ambas as versões** e compara a versão comercial à origem técnica. Se coincidirem, altera somente o diagnóstico comercial e a origem da projeção, registrando log com UID do gestor na mesma transação. Preços, estoque, serviços, comissões e fotos não são alterados.
+- Caso o gerente tenha alterado o diagnóstico em paralelo, a operação falha por conflito e exige revisão manual; nada é sobrescrito.
+- Antes de gravar uma alteração gerencial na OS, a persistência verifica se existe diagnóstico técnico não conciliado e interrompe a atualização para proteger o trabalho da equipe.
+- A gravação da gerência deixa de reescrever projeções carregadas anteriormente; só as deriva de atualizações comerciais confirmadas.
+- Após conciliar, o aplicativo recarrega a tela para obter a versão atual, prevenindo gravações com dados de cache antigos.
+
+### Requisitos antes da produção
+- Documento técnico antigo precisa ser reconstruído com `diagnosticoOrigem` por migração supervisionada, pois o campo não existia antes.
+- Realizar testes em **duas contas reais** e verificar regras de fotografia e acesso do mecânico a apenas sua OS.
+- Criar etapa de importação com backup completo e validação de contagens/atribuições por UID, executável somente após aprovação explícita.
+- A implementação atual concilia **diagnóstico**, não o checklist completo nem etapas de execução; não há sincronização bidirecional irrestrita por motivo de segurança.
+- Permanecer na versão pública **15.8**, sem mexer nas regras Firestore enquanto a migração não for homologada.
