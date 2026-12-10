@@ -852,15 +852,21 @@ function showMain() {
   $('#mainView').classList.remove('hidden');
   $('#empresaNome').textContent = db.config.nomeFantasia;
   $('#currentUserBadge').textContent = `${currentUser.nome} · ${currentUser.perfil}`;
-  $$('#navTabs button[data-tab]').forEach(button => {
-    button.hidden = !podeVerAba(currentUser.perfil, button.dataset.tab);
+  $('#navTabs button[data-tab]').forEach(button => {
+    const bloqueado = !podeVerAba(currentUser.perfil, button.dataset.tab);
+    button.hidden = bloqueado;
+    button.classList.toggle('hidden', bloqueado);
   });
   for(const [id,colecao] of [
     ['btnNovaOs','ordens'],['btnNovoCliente','clientes'],
     ['btnNovoVeiculo','veiculos'],['btnNovoServico','servicos'],
     ['btnNovaPeca','pecas']]) {
     const button = $('#'+id);
-    if (button) button.hidden = !podeCriar(currentUser.perfil,colecao);
+    if (button) {
+      const bloqueado = !podeCriar(currentUser.perfil,colecao);
+      button.hidden = bloqueado;
+      button.classList.toggle('hidden', bloqueado);
+    }
   }
   const initial = podeVerAba(currentUser.perfil, activeTab)
     ? activeTab : abasPerfil(currentUser.perfil)[0];
