@@ -1194,7 +1194,27 @@ function abrirOrdemTecnica(id) {
           ${canEdit ? '' : 'readonly'}>${escapeHtml(os.diagnostico||'')}</textarea>
       </label>
       ${canEdit ? '<button id="btnSalvarDiagnosticoTech" class="btn primary" type="button">Salvar diagnóstico</button>' : ''}
+      <div class="full">
+        <button id="btnFotosTecnicas" class="btn" type="button">Fotos da OS</button>
+        <div id="galeriaFotosTecnicas" class="hidden" aria-live="polite"></div>
+      </div>
     </div>`,()=>{
+      const abrirFotos=$('#btnFotosTecnicas');
+      abrirFotos?.addEventListener('click', async()=>{
+        const galeria=$('#galeriaFotosTecnicas');
+        if(!galeria)return;
+        const aberto=!galeria.classList.contains('hidden');
+        galeria.classList.toggle('hidden',aberto);
+        abrirFotos.textContent=aberto?'Fotos da OS':'Ocultar fotos';
+        if(!aberto){
+          abrirFotos.disabled=true;
+          try{await mountFotosOS(os.id,galeria);}
+          catch(error){
+            console.error('Não foi possível consultar fotos da OS técnica',error);
+            galeria.textContent='Não foi possível consultar fotografias: '+String(error?.message||error);
+          }finally{abrirFotos.disabled=false;}
+        }
+      });
       const button=$('#btnSalvarDiagnosticoTech');
       if(!button)return;
       button.addEventListener('click',async()=>{
