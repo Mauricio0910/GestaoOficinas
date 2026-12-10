@@ -297,10 +297,17 @@ export const firebaseStore = {
     const generatedProjections = [];
     const previousConfig = sanitizeForFirestore(lastPersisted.config || {});
     const currentConfig = sanitizeForFirestore(database.config || {});
-    if (JSON.stringify(previousConfig) !== JSON.stringify(currentConfig)) {
+    const gerencia = papel === 'ADMIN' || papel === 'GESTOR';
+    // Configuração local (inclusive deviceId) não deve provocar gravação
+    // na meta/config de funcionários sem autorização gerencial.
+    if (gerencia && !equalData(previousConfig,currentConfig)) {
       changes.push({ref:this.configDoc(),before:previousConfig,after:currentConfig});
     }
-    for (const name of DATA_COLLECTIONS) {
+    // As coleções operacionais não devem permitir escritas laterais a partir
+    // de mudanças de estado locais. Firestore aplica as regras definitivas.
+    const writableCollections = gerencia ? DATA_COLLECTIONS
+      : papel === 'MECANICO' ? ['ordensTecnicas'] : [];
+    for (const name of writableCollections) {
       // Gerência nunca regrava diretamente uma projeção técnica carregada:
       // alterações da equipe podem ter ocorrido desde o carregamento.
       // Projeções gerenciais são derivadas somente de mudanças comerciais.
