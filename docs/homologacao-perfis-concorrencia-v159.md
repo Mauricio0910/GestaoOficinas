@@ -51,3 +51,33 @@ A implementação não executa exclusões remotas por ausência do snapshot (com
 O mecanismo de alteração concorrente deve passar por teste integrado de dois navegadores em uma mesma OS com dados reais de homologação; o teste no emulador confirma a regra e transação de exemplo, mas não substitui teste completo da aplicação.
 
 Verificar ainda as rotinas de auditoria apenas de leitura, licenciamento e exportação, e operações de limpeza/desativação que precisam de política explícita.
+
+## Atualização de 10/12/2026 — Terceira rodada: segregação comercial/técnica
+
+### Estrutura proposta (não aplicada à produção)
+
+- A coleção legada `oficinas/{id}/ordens/{osId}` continua sendo **comercial**, podendo incluir peças, serviços, custos, preços e comissões. Leitura e escrita restritas a ADMIN/GESTOR; FINANCEIRO tem somente leitura.
+- A nova coleção `oficinas/{id}/ordensTecnicas/{osId}` contém uma projeção com lista estrita de campos técnicos, resumo limitado de cliente/veículo e `mecanicosIds` (UIDs do Firebase Authentication).
+- O MECANICO pode consultar via `where('mecanicosIds','array-contains', seuUid)` somente OS técnicas a ele atribuídas, e só altera diagnóstico, horário e autoria, sem poder editar preços ou atribuição.
+- O ATENDENTE vê projeções técnicas, mas nesta fase não tem escrita ou cadastro comercial. Sua aba de trabalho está temporariamente limitada a OS técnicas.
+- Fotos do mecânico exigem atribuição na projeção correspondente. ADMIN e GESTOR mantêm acesso e o ATENDENTE pode consultar fotos operacionais.
+- Funcionários operacionais não recebem mais a configuração integral da oficina (licenciamento e comissões).
+- A aplicação usa uma tela de OS técnica independente para não executar o renderer comercial `calcOs` nem os formulários de preços.
+- Quando ADMIN/GESTOR altera uma OS comercial, a projeção técnica derivada é gravada na **mesma transação** e sob detecção de conflito. Ordens antigas permanecem íntegras até migração explícita.
+
+### Migração segura sem publicação automática
+
+O script `scripts/preparar-os-tecnicas.mjs` transforma um backup estruturado em projeções técnicas **offline**, sem alterar o Firebase. É obrigatório indicar um mapeamento explícito dos IDs antigos dos mecânicos para os UIDs reais no Authentication; ordens com identificação pendente ficam em relatório e não são publicadas. O diretório privado de resultados está bloqueado no `.gitignore`.
+
+**Não colocar backups reais ou documentos com dados de clientes no GitHub.** Não divulgar UID ou senha. A importação futura precisará ser executada por conta administradora com backup prévio, contagem de OS e validação de amostras.
+
+### Pendências para liberação
+
+1. Executar migração real controlada dos documentos existentes e conciliar mecânicos antigos vs UID Firebase (nenhuma importação live foi feita).
+2. Garantir que textos livres de reclamação e diagnóstico não incluam dados financeiros ou pessoais desnecessários, pois não é possível validar semanticamente apenas pelo nome do campo.
+3. Validar fotografias, execução, atendimento e concorrência em **dois navegadores reais**, usando dados de homologação separados da produção.
+4. Revisar campos técnicos aninhados e regras de escrita para todo o modelo de inspeção técnica.
+5. Verificar que o financeiro só lê dados de que necessita e que a política de LGPD para nomes/placas está aprovada.
+6. Não mesclar PR #3 nem publicar `firebase/firestore.membros-staging.rules` até que essas verificações sejam concluídas.
+
+O sistema público segue **15.8**; esta etapa é desenvolvimento e testes em branch privada de homologação, não uma migração concluída.
