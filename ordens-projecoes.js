@@ -100,10 +100,35 @@ export function validarProjecaoTecnica(projecao) {
   const out = Object.keys(projecao||{});
   const permitidos=new Set([...CAMPOS_TECNICOS,'versaoProjecao',
     'clienteResumo','veiculoResumo','mecanicosIds','diagnosticoOrigem']);
+  const keysValidos=(obj,chaves)=>obj&&typeof obj==='object'
+    && !Array.isArray(obj)&&Object.keys(obj).every(k=>chaves.includes(k));
+  const etapaValida=etapa=>etapa==null || (
+    keysValidos(etapa,CAMPOS_ETAPA)
+    && (!('marcacoes' in etapa) || Array.isArray(etapa.marcacoes)
+      && etapa.marcacoes.every(x=>keysValidos(x,CAMPOS_MARCACAO)))
+    && (!('itens' in etapa) || Array.isArray(etapa.itens)
+      && etapa.itens.every(x=>keysValidos(x,CAMPOS_ITEM)))
+  );
+  const checklistValido=!('checklist' in (projecao||{}))
+    || (keysValidos(projecao.checklist,CAMPOS_CHECKLIST)
+      && etapaValida(projecao.checklist.entrada)
+      && etapaValida(projecao.checklist.saida));
+  const inspecao=projecao?.inspecaoTecnica;
+  const inspecaoValida=inspecao===undefined || (
+    keysValidos(inspecao,CAMPOS_INSPECAO)
+    && (!('partes' in inspecao) || Array.isArray(inspecao.partes)
+      && inspecao.partes.every(x=>keysValidos(x,CAMPOS_MARCACAO)))
+  );
   return out.every(x=>permitidos.has(x))
-    && Boolean(projecao?.id)
+    && typeof projecao?.id==='string' && Boolean(projecao.id)
     && projecao.versaoProjecao===1
-    && Array.isArray(projecao.mecanicosIds);
+    && typeof projecao?.diagnosticoOrigem==='string'
+    && keysValidos(projecao?.clienteResumo,['nome'])
+    && keysValidos(projecao?.veiculoResumo,['marca','modelo','placa'])
+    && Array.isArray(projecao.mecanicosIds)
+    && projecao.mecanicosIds.every(x=>typeof x==='string'&&x.trim())
+    && checklistValido
+    && inspecaoValida;
 }
 
 export const PROJECAO_TECNICA_VERSAO=1;
