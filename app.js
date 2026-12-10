@@ -2151,7 +2151,9 @@ function initSignaturePad(os) {
 
 function openStatusForm(os) {
   if (!podeAlterarStatus(currentUser?.perfil)) return toast('Seu perfil não permite alterar status.');
-  const permitidos = statusPermitidos(currentUser.perfil);
+  if (currentUser?.perfil === 'MECANICO' && ['FATURADA','CANCELADA'].includes(os.status))
+    return toast('OS encerrada administrativamente: apenas gestor pode alterar esse registro.');
+  const permitidos = statusPermitidos(currentUser.perfil,os.status);
   openModal(`Alterar status da OS #${os.numero}`, `
     <form id="formStatus" class="form-grid">
       <label class="full">Status
