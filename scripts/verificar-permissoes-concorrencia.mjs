@@ -17,8 +17,8 @@ assert(db.includes('CONFLITO_DE_EDICAO'), 'Não sobrescrever alterações de out
 assert(db.includes('writeBlocked = true'), 'Falhas devem suspender novas gravações até reabrir');
 assert(db.includes('if (changes.length > 100)'), 'Operação deve limitar lote transacional');
 assert(rules.includes("function podeAtualizarColecao(oficinaId, colecao)"), 'Escritas precisam de permissões por perfil');
-assert(rules.includes("&& colecao == 'ordens'"), 'Mecânico só pode atualizar ordens');
-assert(rules.includes("colecao in ['clientes','veiculos','ordens']"), 'Atendente só escreve em módulos permitidos');
+assert(rules.includes("match /oficinas/{oficinaId}/ordensTecnicas/{osId}"), 'Mecânico só acessa OS técnicas');
+assert(rules.includes("return gestor(oficinaId);"), 'Somente gerência pode gravar coleções comerciais');
 assert(roles.includes("FINANCEIRO: ['dashboard','ordens','comissoes']"), 'Navegação Financeiro');
 assert(app.includes("await confirmarEFechar('Cliente salvo.')"),'Cadastro só confirma após persistência');
 assert(app.includes("await confirmarEFechar('Veículo salvo.')"),'Veículo só confirma após persistência');
@@ -30,4 +30,10 @@ assert(app.includes("Exclusão temporariamente indisponível"),'Exclusões falsa
 assert(app.includes('button.hidden = !podeCriar(currentUser.perfil,colecao)'), 'Ocultar criação de cadastros conforme perfil');
 assert(app.includes('if(!podeEditarItensOs(currentUser?.perfil))'), 'Restringir adição de serviços e peças');
 assert(app.includes('statusPermitidos(currentUser.perfil,os.status)'), 'Restringir status permitidos');
-console.log('24 verificações estáticas concluídas.');
+assert(db.includes("fb.where('mecanicosIds','array-contains',currentUid)"),'Consulta técnica exige atribuição do UID');
+assert(db.includes('sanitizarOrdemTecnica(os,'),'Projetar OS comercial separadamente');
+assert(rules.includes('function camposProjecaoSeguros()'),'Rules protegem campos da projeção');
+assert(rules.includes('function podeVerFoto(oficinaId, osId)'),'Fotos exigem vínculo à OS');
+assert(app.includes('function renderOrdensTecnicas()'),'App tem visualização operacional específica');
+assert(app.includes('function abrirOrdemTecnica(id)'),'App edita diagnóstico na projeção');
+console.log('30 verificações estáticas concluídas.');
