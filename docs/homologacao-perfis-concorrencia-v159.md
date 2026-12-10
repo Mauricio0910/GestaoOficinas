@@ -169,3 +169,13 @@ O teste revelou que `showMain()` utilizava `querySelector` para iterar abas, cau
 Estes testes são de interface **com backend simulado**, não homologação de ponta a ponta contra credenciais e regras reais. O teste de concorrência entre contas permanece separado no Firebase Emulator. São necessários testes controlados em duas sessões reais e a migração auditada dos históricos antes de qualquer deploy da 15.9.
 
 A versão de produção 15.8, o Firebase e os dados reais permanecem sem alterações nesta rodada.
+
+## Atualização de 10/12/2026 — Nona rodada: galeria técnica e cobertura de perfis
+
+- A tela da OS técnica ganhou comando **Fotos da OS**: carrega a galeria somente quando o usuário abre o painel, delegando o acesso ao módulo `fotos-os.js`. A autorização permanece no Firestore por perfil e pela atribuição da OS ao mecânico; o HTML não é barreira de segurança.
+- A persistência agora separa a lista de coleções graváveis por perfil: MECANICO altera somente `ordensTecnicas`, enquanto ATENDENTE e FINANCEIRO não realizam gravação através da camada genérica. O carregamento de configurações locais deixa de provocar tentativa de escrita em `meta/config` por um mecânico.
+- O teste Chromium foi estendido para cinco papéis: ADMIN, GESTOR, FINANCEIRO, MECANICO e ATENDENTE. Abre e fecha galeria técnica simulada, verifica a edição de diagnóstico somente por MECANICO e confere quais abas/ações ficam ocultas para gerência, financeiro e operação.
+- O backend do Chromium é simulado: os testes visuais **não consultam imagens ou documentos reais** e não confirmam operação das câmeras físicas. As regras de acesso são testadas separadamente no Firestore Emulator.
+- Não mesclar PR #3 até passar CI e ensaios em dois navegadores reais, com usuários e backup de uma base exclusivamente de homologação.
+
+Ponto de atenção: o atendente ainda usa consulta técnica somente leitura até definição e homologação de seus comandos de recepção; esta limitação não deve ser confundida com conclusão integral do módulo de atendimento.
