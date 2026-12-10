@@ -179,3 +179,14 @@ A versão de produção 15.8, o Firebase e os dados reais permanecem sem altera�
 - Não mesclar PR #3 até passar CI e ensaios em dois navegadores reais, com usuários e backup de uma base exclusivamente de homologação.
 
 Ponto de atenção: o atendente ainda usa consulta técnica somente leitura até definição e homologação de seus comandos de recepção; esta limitação não deve ser confundida com conclusão integral do módulo de atendimento.
+
+## Atualização de 10/12/2026 — Décima rodada: segurança de fotografias
+
+- Regras do Firestore: `ATENDENTE` pode consultar fotos, mas não cadastrar nem excluir; `MECANICO` só gerencia fotos quando está vinculado à projeção técnica da OS. `ADMIN` e `GESTOR` permanecem autorizados em OS existentes.
+- Criação de foto em OS sem documento comercial ou projeção técnica agora é recusada; evita imagens órfãs.
+- Retirada da atribuição do mecânico impede imediatamente nova consulta e exclusão das fotos da OS.
+- A tela `fotos-os.js` aceita opção `readOnly`: oculta o formulário de captura e os controles de exclusão ao atendente.
+- A tela técnica passa `readOnly:true` para atendente; o mecânico mantém captura móvel conforme autorização do Firestore.
+- Testes de regras foram ampliados para fotos órfãs, revogação, acesso do atendente e ausência de autorização do financeiro; o Chromium usa um stub específico que distingue consulta de edição na galeria.
+
+**Não confundir simulação de galeria com ensaio de câmera física.** Captura em celular/tablet e regras em projeto real ainda requerem homologação supervisionada, sem alterar produção.
