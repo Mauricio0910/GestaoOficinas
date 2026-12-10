@@ -45,4 +45,7 @@ assert(db.includes("if (name === 'ordensTecnicas' && ['ADMIN','GESTOR'].includes
 assert(db.includes('DIAGNOSTICO_PENDENTE'), 'Pendência técnica impede alteração comercial');
 assert(rules.includes("'diagnosticoOrigem'"), 'Rules precisam aceitar controle de conciliação');
 assert(app.includes("button.classList.toggle('hidden', bloqueado)"), 'Classe CSS hidden deve ocultar elementos restritos');
-console.log('38 verificações estáticas concluídas.');
+assert(db.includes("papel === 'MECANICO' ? ['ordensTecnicas'] : []"),'Mecânico só grava OS técnica');
+assert(db.includes('if (gerencia && !equalData(previousConfig,currentConfig))'),'Somente gerência grava configurações');
+assert(app.includes("id=\"btnFotosTecnicas\""),'Tela técnica possui abertura de galeria de fotos');
+console.log('41 verificações estáticas concluídas.');
