@@ -8,6 +8,8 @@ on:
       - app.js
       - firebase-db.js
       - ordens-projecoes.js
+      - scripts/preparar-os-tecnicas.mjs
+      - scripts/testar-migracao-os.mjs
       - perfis-acesso.js
       - firebase/firestore.membros-staging.rules
       - scripts/testar-regras.cjs
@@ -31,6 +33,7 @@ jobs:
           node --check firebase-db.js
           node --check ordens-projecoes.js
           node scripts/testar-projecoes-os.mjs
+          node scripts/testar-migracao-os.mjs
           node --check perfis-acesso.js
           node --check scripts/testar-regras.cjs
           node scripts/verificar-permissoes-concorrencia.mjs
