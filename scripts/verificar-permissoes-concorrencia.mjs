@@ -29,5 +29,5 @@ assert(rules.includes("hasOnly(["),'Regras devem limitar alterações por campo'
 assert(app.includes("Exclusão temporariamente indisponível"),'Exclusões falsas devem ser bloqueadas');
 assert(app.includes('button.hidden = !podeCriar(currentUser.perfil,colecao)'), 'Ocultar criação de cadastros conforme perfil');
 assert(app.includes('if(!podeEditarItensOs(currentUser?.perfil))'), 'Restringir adição de serviços e peças');
-assert(app.includes('statusPermitidos(currentUser.perfil)'), 'Restringir status permitidos');
+assert(app.includes('statusPermitidos(currentUser.perfil,os.status)'), 'Restringir status permitidos');
 console.log('24 verificações estáticas concluídas.');
