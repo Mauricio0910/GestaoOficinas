@@ -80,7 +80,7 @@ service cloud.firestore {
     }
 
     match /oficinas/{oficinaId}/meta/{id} {
-      allow read: if autorizado(oficinaId);
+      allow read: if gestor(oficinaId) || (autorizado(oficinaId) && vinculo(oficinaId).perfil == 'FINANCEIRO');
       allow create, update: if gestor(oficinaId);
       allow delete: if false;
     }
@@ -94,18 +94,12 @@ service cloud.firestore {
 
     // Não adicionar regras genéricas recursivas que liberem /users.
     match /oficinas/{oficinaId}/{colecao}/{id} {
+      // Somente gerência e financeiro acessam documentos comerciais integrais.
+      // ATENDENTE/MECANICO consultam apenas a projeção ordensTecnicas.
       allow read: if autorizado(oficinaId)
-        && (
-          gestor(oficinaId)
-          || (vinculo(oficinaId).perfil == 'ATENDENTE'
-              && colecao in ['clientes','veiculos','ordens','servicos','pecas',
-                'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'])
-          || (vinculo(oficinaId).perfil == 'MECANICO'
-              && colecao in ['clientes','veiculos','ordens','servicos',
-                'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'])
+        && (gestor(oficinaId)
           || (vinculo(oficinaId).perfil == 'FINANCEIRO'
-              && colecao in ['clientes','veiculos','ordens','servicos','pecas'])
-        );
+            && colecao in ['clientes','veiculos','ordens','servicos','pecas']));
 
       allow create: if podeCriarColecao(oficinaId, colecao)
         && colecao in [
@@ -120,6 +114,32 @@ service cloud.firestore {
           'catalogoPecas', 'servicosCatalogo'
         ];
       // Remoção de registros e fotos de OS precisa de operação auditada.
+      allow delete: if false;
+    }
+
+    // Documento técnico isolado: não contém serviços, peças, preços ou comissões.
+    // Mecânico só consegue listar OS nas quais está atribuído (consulta array-contains).
+    match /oficinas/{oficinaId}/ordensTecnicas/{osId} {
+      allow get, list: if autorizado(oficinaId)
+        && (gestor(oficinaId)
+          || vinculo(oficinaId).perfil == 'ATENDENTE'
+          || (vinculo(oficinaId).perfil == 'MECANICO'
+            && request.auth.uid in resource.data.mecanicosIds));
+      allow create: if gestor(oficinaId)
+        && request.resource.data.id == osId
+        && request.resource.data.versaoProjecao == 1
+        && request.resource.data.mecanicosIds is list;
+      allow update: if gestor(oficinaId)
+        || (autorizado(oficinaId)
+          && vinculo(oficinaId).perfil == 'MECANICO'
+          && request.auth.uid in resource.data.mecanicosIds
+          && request.resource.data.mecanicosIds == resource.data.mecanicosIds
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'diagnostico','atualizadoEm','atualizadoPor'
+          ])
+          && request.resource.data.atualizadoPor == request.auth.uid
+          && request.resource.data.diagnostico is string
+          && request.resource.data.diagnostico.size() <= 5000);
       allow delete: if false;
     }
 
