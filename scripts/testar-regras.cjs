@@ -16,6 +16,10 @@ const fs=require('node:fs');
       await setDoc(doc(db,root+'/meta/config'),{nomeFantasia:'Oficina'});
       await setDoc(doc(db,root+'/clientes/cliente-1'),{id:'cliente-1',nome:'Teste'});
       await setDoc(doc(db,root+'/users/legacy'),{id:'legacy',senha:'senha-privada'});
+      await setDoc(doc(db,root+'/ordensTecnicas/os1'),{
+        id:'os1',versaoProjecao:1,mecanicosIds:['uid-tech'],numero:1,status:'ABERTA',
+        clienteResumo:{nome:'Cliente'},veiculoResumo:{marca:'Ford',modelo:'Fiesta',placa:'ABC1D23'}
+      });
     });
     const admin=env.authenticatedContext('uid-admin',{email_verified:false}).firestore();
     const tech=env.authenticatedContext('uid-tech',{email_verified:true}).firestore();
@@ -44,6 +48,8 @@ const fs=require('node:fs');
     await assertSucceeds(setDoc(doc(tech,root+'/ordens/os1/fotos/foto1'),photo));
     await assertFails(setDoc(doc(rogue,root+'/ordens/os1/fotos/foto2'),{...photo,autorUid:'uid-estranho'}));
     await assertFails(setDoc(doc(tech,root+'/ordens/os1/fotos/foto3'),{...photo,autorUid:'uid-admin'}));
+    await assertSucceeds(getDoc(doc(tech,root+'/ordens/os1/fotos/foto1')));
+    await assertFails(getDoc(doc(anon,root+'/ordens/os1/fotos/foto1')));
     await assertSucceeds(getDoc(doc(admin,root+'/ordens/os1/fotos/foto1')));
     await assertSucceeds(deleteDoc(doc(tech,root+'/ordens/os1/fotos/foto1')));
     // Papéis operacionais não podem gravar em todos os módulos.
@@ -82,6 +88,8 @@ const fs=require('node:fs');
     });
     await assertSucceeds(getDoc(doc(tech,root+'/ordensTecnicas/os-tec')));
     await assertFails(getDoc(doc(outroMecanico,root+'/ordensTecnicas/os-tec')));
+    await assertFails(getDoc(doc(outroMecanico,root+'/ordens/os1/fotos/foto1')));
+    await assertFails(getDoc(doc(financeiro,root+'/ordens/os1/fotos/foto1')));
     await assertSucceeds(getDocs(collection(atendente,root+'/ordensTecnicas')));
     await assertFails(getDocs(collection(tech,root+'/ordensTecnicas')));
     const {query,where}=require('firebase/firestore');
@@ -97,6 +105,11 @@ const fs=require('node:fs');
     }));
     await assertFails(updateDoc(doc(tech,root+'/ordensTecnicas/os-tec'),{
       valorUnitario:0
+    }));
+    await assertFails(setDoc(doc(admin,root+'/ordensTecnicas/os-vazamento'),{
+      id:'os-vazamento',versaoProjecao:1,mecanicosIds:['uid-tech'],
+      numero:999,clienteResumo:{nome:'Cliente'},veiculoResumo:{placa:'ABC1D23'},
+      valorTotal:2300
     }));
     await assertFails(getDoc(doc(tech,root+'/ordens/os-concorrente')));
 
