@@ -149,7 +149,7 @@ export async function mountFotosOS(osId, root, options = {}) {
       });
       form.reset();
       choose(null, null);
-      await showGallery(osId, root);
+      await showGallery(osId, root, options);
     } catch (err) { message(root, 'Não foi possível salvar: ' + err.message); }
     finally { button.disabled = false; }
   });
