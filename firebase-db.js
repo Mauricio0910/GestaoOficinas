@@ -3,6 +3,7 @@ import {
   FIREBASE_TENANT_ID,
   firebaseConfig
 } from './firebase-config.js';
+import { sanitizarOrdemTecnica, validarProjecaoTecnica } from './ordens-projecoes.js';
 
 const SDK_VERSION = '12.14.0';
 // Registros comerciais nunca são baixados pelas contas operacionais.
@@ -256,6 +257,36 @@ export const firebaseStore = {
         const before = old.get(String(item.id)) ?? null;
         if (JSON.stringify(before) !== JSON.stringify(data)) {
           changes.push({ref:this.docRef(name,String(item.id)),before,after:data});
+        }
+      }
+    }
+    // Gerentes mantêm a projeção técnica em sincronia, no mesmo commit
+    // transacional da OS comercial. Falha por conflito em qualquer uma delas
+    // aborta ambas as alterações; nunca publicar projeção sem a OS.
+    const uid = fb.getAuth(firebaseApp).currentUser?.uid;
+    if (!uid) throw new Error('Sessão de trabalho encerrada.');
+    const membroSnap = await fb.getDoc(this.docRef('membros',uid));
+    const papel = membroSnap.data()?.perfil;
+    if ((papel === 'ADMIN' || papel === 'GESTOR') &&
+        changes.some(x=>x.ref.parent.id==='ordens')) {
+      const existing = new Map((lastPersisted.ordensTecnicas||[]).map(x=>[String(x.id),sanitizeForFirestore(x)]));
+      const clientMap = new Map((database.clientes||[]).map(x=>[String(x.id),x]));
+      const vehicleMap = new Map((database.veiculos||[]).map(x=>[String(x.id),x]));
+      for (const changed of changes.filter(x=>x.ref.parent.id==='ordens')) {
+        const os = changed.after;
+        const cliente=clientMap.get(String(os.clienteId))||{};
+        const veiculo=vehicleMap.get(String(os.veiculoId))||{};
+        const after=sanitizarOrdemTecnica(os,{
+          clienteNome:cliente.nome||'',
+          marca:veiculo.marca||'',
+          modelo:veiculo.modelo||'',
+          placa:veiculo.placa||''
+        });
+        if(!validarProjecaoTecnica(after))
+          throw new Error('Projeção técnica inválida: gravação da OS bloqueada.');
+        const before=existing.get(String(os.id))??null;
+        if(!equalData(before,after)){
+          changes.push({ref:this.docRef('ordensTecnicas',String(os.id)),before,after});
         }
       }
     }
