@@ -33,7 +33,7 @@ export async function ensaiarPlano({db,tenant,projecoes,backup,membros,hashConfi
     throw Error('PROJETO_BLOQUEADO: somente Firebase Emulator projeto demo-*.');
   if(tenant!=='oficina_teste_migracao')
     throw Error('TENANT_BLOQUEADO: usar somente oficina_teste_migracao no ensaio.');
-  if(!Array.isArray(projecoes)||projecoes.length>40)
+  if(!Array.isArray(projecoes)||!projecoes.length||projecoes.length>40)
     throw Error('LIMITE: o ensaio aceita no máximo 40 projeções em uma transação.');
   if(hashConfirmado!==checksum(projecoes))throw Error('HASH_INCORRETO: conjunto alterado.');
   if(!projecoes.every(validarProjecaoTecnica))throw Error('Projeção inválida.');
