@@ -50,7 +50,7 @@ service cloud.firestore {
             'status', 'statusMotivo', 'dataFechamento', 'atualizadoEm',
             'atualizadoPor', 'assinaturaCliente'
           ])
-          && resource.data.status not in ['FATURADA','CANCELADA']
+          && !(resource.data.status in ['FATURADA','CANCELADA'])
           && (
             request.resource.data.status == resource.data.status
             || (request.resource.data.status in ['DIAGNOSTICO','EM_EXECUCAO','AGUARDANDO_PECAS','FINALIZADA']
