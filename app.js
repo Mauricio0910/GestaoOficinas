@@ -1208,7 +1208,7 @@ function abrirOrdemTecnica(id) {
         abrirFotos.textContent=aberto?'Fotos da OS':'Ocultar fotos';
         if(!aberto){
           abrirFotos.disabled=true;
-          try{await mountFotosOS(os.id,galeria);}
+          try{await mountFotosOS(os.id,galeria,{readOnly:currentUser?.perfil==='ATENDENTE'});}
           catch(error){
             console.error('Não foi possível consultar fotos da OS técnica',error);
             galeria.textContent='Não foi possível consultar fotografias: '+String(error?.message||error);
