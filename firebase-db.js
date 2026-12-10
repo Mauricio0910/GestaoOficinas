@@ -5,20 +5,18 @@ import {
 } from './firebase-config.js';
 
 const SDK_VERSION = '12.14.0';
-// Usuários de Authentication são geridos separadamente; nunca gravar usuários legados com senhas.
-const DATA_COLLECTIONS = ['clientes', 'veiculos', 'servicos', 'pecas', 'ordens', 'logs', 'catalogoVeiculos', 'catalogoPartes', 'catalogoPecas', 'servicosCatalogo'];
-// Lista mínima de coleções por função. Ainda não separa campos financeiros
-// dentro dos documentos de OS; essa migração é necessária antes da produção.
+// Registros comerciais nunca são baixados pelas contas operacionais.
+// A coleção técnica é uma projeção sem dados financeiros.
+const DATA_COLLECTIONS = ['clientes', 'veiculos', 'servicos', 'pecas', 'ordens',
+  'ordensTecnicas', 'logs', 'catalogoVeiculos', 'catalogoPartes',
+  'catalogoPecas', 'servicosCatalogo'];
 const ROLE_COLLECTIONS = Object.freeze({
   ADMIN: DATA_COLLECTIONS,
   GESTOR: DATA_COLLECTIONS,
-  ATENDENTE: ['clientes','veiculos','servicos','pecas','ordens',
-    'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'],
-  MECANICO: ['clientes','veiculos','servicos','ordens',
-    'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'],
-  FINANCEIRO: ['clientes','veiculos','servicos','pecas','ordens']
+  FINANCEIRO: ['clientes','veiculos','servicos','pecas','ordens'],
+  ATENDENTE: ['ordensTecnicas'],
+  MECANICO: ['ordensTecnicas']
 });
-
 let firebaseApp = null;
 let firestore = null;
 let fb = null;
@@ -86,6 +84,8 @@ async function importFirebaseSdk() {
     setDoc: firestoreSdk.setDoc,
     collection: firestoreSdk.collection,
     getDocs: firestoreSdk.getDocs,
+    query: firestoreSdk.query,
+    where: firestoreSdk.where,
     writeBatch: firestoreSdk.writeBatch,
     runTransaction: firestoreSdk.runTransaction
   };
@@ -153,14 +153,26 @@ export const firebaseStore = {
   async loadOrSeed(seedDatabase) {
     if (!this.enabled) return clone(seedDatabase);
 
-    const configSnapshot = await fb.getDoc(this.configDoc());
-
-    if (!configSnapshot.exists()) {
-      throw new Error('A oficina não tem configuração no Firestore. Criação automática de dados demo bloqueada.');
+    // Autorização antes de qualquer acesso a documentos operacionais ou meta.
+    const currentUid = fb.getAuth(firebaseApp).currentUser?.uid;
+    if (!currentUid) throw new Error('Sessão Firebase encerrada. Entre novamente.');
+    const myMembership = await fb.getDoc(this.docRef('membros',currentUid));
+    if (!myMembership.exists() || myMembership.data().ativo !== true)
+      throw new Error('Conta não vinculada à oficina ou acesso bloqueado.');
+    const own = myMembership.data();
+    const collections = ROLE_COLLECTIONS[own.perfil];
+    if (!collections) throw new Error('Perfil não reconhecido para esta oficina.');
+    // Funcionários não recebem configurações internas, chaves ou comissões.
+    let config = {nomeFantasia:'Oficina', garantiaPadraoDias:90,
+      comissaoPadrao:0, licencaStatus:'RESTRITO', licencaTenant:this.tenantId};
+    if (own.perfil === 'ADMIN' || own.perfil === 'GESTOR' || own.perfil === 'FINANCEIRO') {
+      const configSnapshot = await fb.getDoc(this.configDoc());
+      if (!configSnapshot.exists()) throw new Error('Configuração da oficina não localizada.');
+      config = configSnapshot.data();
     }
 
     const loaded = {
-      config: configSnapshot.data(),
+      config,
       session: null,
       users: [],
       clientes: [],
@@ -168,6 +180,7 @@ export const firebaseStore = {
       servicos: [],
       pecas: [],
       ordens: [],
+      ordensTecnicas: [],
       logs: [],
       catalogoVeiculos: [],
       catalogoPartes: [],
@@ -175,18 +188,12 @@ export const firebaseStore = {
       servicosCatalogo: []
     };
 
-    // Autoriza primeiro e somente então consulta os dados necessários ao perfil.
-    const currentUid = fb.getAuth(firebaseApp).currentUser?.uid;
-    if (!currentUid) throw new Error('Sessão Firebase encerrada. Entre novamente.');
-    const myMembership = await fb.getDoc(this.docRef('membros', currentUid));
-    if (!myMembership.exists() || myMembership.data().ativo !== true)
-      throw new Error('Conta não vinculada à oficina ou acesso bloqueado.');
-    const own = myMembership.data();
-    const collections = ROLE_COLLECTIONS[own.perfil];
-    if (!collections) throw new Error('Perfil não reconhecido para esta oficina.');
-    for (const name of collections) {
-      const snapshot = await fb.getDocs(this.collectionRef(name));
-      loaded[name] = snapshot.docs.map(d => ({ id:d.id,...d.data() }));
+    for(const name of collections) {
+      const source = (name==='ordensTecnicas' && own.perfil==='MECANICO')
+        ? fb.query(this.collectionRef(name),fb.where('mecanicosIds','array-contains',currentUid))
+        : this.collectionRef(name);
+      const snapshot = await fb.getDocs(source);
+      loaded[name] = snapshot.docs.map(d => ({id:d.id,...d.data()}));
     }
     let membros = [{id:currentUid,nome:own.nome,email:own.email,
       perfil:own.perfil,ativo:own.ativo,criadoEm:own.criadoEm}];
@@ -201,6 +208,7 @@ export const firebaseStore = {
     // migrar referências históricas. NUNCA traz o campo senha ao app.
     let historicos = [];
     try {
+      if (own.perfil !== 'ADMIN') throw Object.assign(new Error('Não autorizado'),{code:'permission-denied'});
       const legacy = await fb.getDocs(this.collectionRef('users'));
       historicos = legacy.docs.map(doc => {
         const { senha, ...dados } = doc.data();
