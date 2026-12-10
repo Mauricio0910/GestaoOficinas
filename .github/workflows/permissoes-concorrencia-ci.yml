@@ -7,9 +7,11 @@ on:
     paths:
       - app.js
       - firebase-db.js
+      - ordens-projecoes.js
       - perfis-acesso.js
       - firebase/firestore.membros-staging.rules
       - scripts/testar-regras.cjs
+      - scripts/testar-projecoes-os.mjs
       - scripts/verificar-permissoes-concorrencia.mjs
 jobs:
   validar:
@@ -27,6 +29,8 @@ jobs:
         run: |
           node --check app.js
           node --check firebase-db.js
+          node --check ordens-projecoes.js
+          node scripts/testar-projecoes-os.mjs
           node --check perfis-acesso.js
           node --check scripts/testar-regras.cjs
           node scripts/verificar-permissoes-concorrencia.mjs
