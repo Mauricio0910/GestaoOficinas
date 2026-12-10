@@ -92,11 +92,17 @@ service cloud.firestore {
     // Não adicionar regras genéricas recursivas que liberem /users.
     match /oficinas/{oficinaId}/{colecao}/{id} {
       allow read: if autorizado(oficinaId)
-        && colecao in [
-          'clientes', 'veiculos', 'ordens', 'servicos', 'pecas',
-          'logs', 'catalogoVeiculos', 'catalogoPartes',
-          'catalogoPecas', 'servicosCatalogo'
-        ];
+        && (
+          gestor(oficinaId)
+          || (vinculo(oficinaId).perfil == 'ATENDENTE'
+              && colecao in ['clientes','veiculos','ordens','servicos','pecas',
+                'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'])
+          || (vinculo(oficinaId).perfil == 'MECANICO'
+              && colecao in ['clientes','veiculos','ordens','servicos',
+                'catalogoVeiculos','catalogoPartes','catalogoPecas','servicosCatalogo'])
+          || (vinculo(oficinaId).perfil == 'FINANCEIRO'
+              && colecao in ['clientes','veiculos','ordens','servicos','pecas'])
+        );
 
       allow create: if podeCriarColecao(oficinaId, colecao)
         && colecao in [
@@ -116,7 +122,7 @@ service cloud.firestore {
 
     // Log de auditoria: inserir registros com o próprio UID, nunca reescrever.
     match /oficinas/{oficinaId}/logs/{id} {
-      allow read: if autorizado(oficinaId);
+      allow read: if gestor(oficinaId);
       allow create: if autorizado(oficinaId)
         && request.resource.data.usuarioId == request.auth.uid
         && request.resource.data.id == id;
