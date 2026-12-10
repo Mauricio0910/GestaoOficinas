@@ -287,6 +287,12 @@ export const firebaseStore = {
     if (!lastPersisted) throw new Error('Dados não carregados; gravação bloqueada para evitar perda de informações.');
     if (writeBlocked) throw new Error('Gravação suspensa: há alterações simultâneas ou falha de persistência. Reabra o aplicativo para atualizar os dados.');
 
+    const uid=fb.getAuth(firebaseApp).currentUser?.uid;
+    if(!uid)throw new Error('Sessão de trabalho encerrada.');
+    const membroSnap=await fb.getDoc(this.docRef('membros',uid));
+    if(!membroSnap.exists()||membroSnap.data().ativo!==true)
+      throw new Error('Seu vínculo com a oficina não está ativo.');
+    const papel=membroSnap.data().perfil;
     const changes = [];
     const generatedProjections = [];
     const previousConfig = sanitizeForFirestore(lastPersisted.config || {});
@@ -295,6 +301,10 @@ export const firebaseStore = {
       changes.push({ref:this.configDoc(),before:previousConfig,after:currentConfig});
     }
     for (const name of DATA_COLLECTIONS) {
+      // Gerência nunca regrava diretamente uma projeção técnica carregada:
+      // alterações da equipe podem ter ocorrido desde o carregamento.
+      // Projeções gerenciais são derivadas somente de mudanças comerciais.
+      if (name === 'ordensTecnicas' && ['ADMIN','GESTOR'].includes(papel)) continue;
       const old = new Map((lastPersisted[name] || [])
         .filter(item => item && item.id)
         .map(item => [String(item.id),sanitizeForFirestore(item)]));
@@ -309,10 +319,6 @@ export const firebaseStore = {
     // Gerentes mantêm a projeção técnica em sincronia, no mesmo commit
     // transacional da OS comercial. Falha por conflito em qualquer uma delas
     // aborta ambas as alterações; nunca publicar projeção sem a OS.
-    const uid = fb.getAuth(firebaseApp).currentUser?.uid;
-    if (!uid) throw new Error('Sessão de trabalho encerrada.');
-    const membroSnap = await fb.getDoc(this.docRef('membros',uid));
-    const papel = membroSnap.data()?.perfil;
     if ((papel === 'ADMIN' || papel === 'GESTOR') &&
         changes.some(x=>x.ref.parent.id==='ordens')) {
       const existing = new Map((lastPersisted.ordensTecnicas||[]).map(x=>[String(x.id),sanitizeForFirestore(x)]));
