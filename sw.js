@@ -1,7 +1,7 @@
-const CACHE_NAME = 'gestao-oficinas-login-rescue-v15-8';
+const CACHE_NAME = 'gestao-oficinas-perfis-segregados-v15-9';
 const ASSETS = [
   './', './index.html', './styles.css', './app.js',
-  './auth-firebase.js', './resgate-login.js', './usuarios-firebase.js', './firebase-db.js', './fotos-os.js', './senatran-adapter.js',
+  './auth-firebase.js', './resgate-login.js', './perfis-acesso.js', './ordens-projecoes.js', './usuarios-firebase.js', './firebase-db.js', './fotos-os.js', './senatran-adapter.js',
   './manifest.json', './icon-192.svg', './icon-512.svg',
   './data/vehicle-catalog.sample.json', './data/inspection-catalog.sample.json',
   './assets/vehicles/automovel.png', './assets/vehicles/suv.png',
